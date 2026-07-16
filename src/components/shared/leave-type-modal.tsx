@@ -362,7 +362,9 @@ function LeaveTypeForm({
     const maxCarryForward = form.maxCarryForward.trim()
       ? Number(form.maxCarryForward)
       : 0;
-
+    if (!form.accrualType) {
+      return;
+    }
     const payload = {
       leaveName: form.leaveName,
       annualQuota,
