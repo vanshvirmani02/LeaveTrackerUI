@@ -364,7 +364,7 @@ function LeaveTypeForm({
       ? Number(form.maxCarryForward)
       : 0;
     const accrualType = form.accrualType;
-    if (!accrualType) {
+    if (accrualType === "") {
       return;
     }
     const payload: LeaveTypeInput = {
