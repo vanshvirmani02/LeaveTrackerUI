@@ -35,6 +35,7 @@ import {
   formatBooleanLabel,
   updateLeaveType,
 } from "@/lib/leave-types";
+import type { LeaveTypeInput } from "@/lib/leave-types";
 import {
   buildFieldErrors,
   hasFieldErrors,
@@ -362,13 +363,14 @@ function LeaveTypeForm({
     const maxCarryForward = form.maxCarryForward.trim()
       ? Number(form.maxCarryForward)
       : 0;
-    if (!form.accrualType) {
+    const accrualType = form.accrualType;
+    if (!accrualType) {
       return;
     }
-    const payload = {
+    const payload: LeaveTypeInput = {
       leaveName: form.leaveName,
       annualQuota,
-      accrualType: form.accrualType,
+      accrualType,
       carryForward: form.carryForward,
       maxCarryForward,
       encashment: form.encashment,

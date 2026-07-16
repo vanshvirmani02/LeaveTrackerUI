@@ -184,7 +184,7 @@ export function parseHolidayCsv(content: string): {
   for (let lineIndex = 1; lineIndex < lines.length; lineIndex += 1) {
     const rowNumber = lineIndex + 1;
     const values = parseCsvLine(lines[lineIndex]);
-    const record: Partial<HolidayInput> = {};
+    const record: Record<string, string | undefined> = {};
 
     for (const [columnIndex, field] of columnMap.entries()) {
       record[field] = values[columnIndex]?.trim() ?? "";

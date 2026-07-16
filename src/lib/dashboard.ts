@@ -168,10 +168,10 @@ export async function getAdminDashboard(): Promise<AdminDashboardData> {
     payload.monthlyLeaveStats ?? root.monthlyLeaveStats
   );
 
-  const maxConsumed = employeeConsumedLeaves.reduce((max, item) => {
-    const record = getRecord(item);
-    return Math.max(max, toNumber(record.totalConsumedLeaves));
-  }, 0);
+  const consumedNumbers = employeeConsumedLeaves.map((item) =>
+    toNumber(getRecord(item).totalConsumedLeaves)
+  );
+  const maxConsumed = consumedNumbers.length > 0 ? Math.max(...consumedNumbers) : 0;
 
   return {
     stats: {
