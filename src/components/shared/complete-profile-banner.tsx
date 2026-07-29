@@ -75,7 +75,7 @@ export function CompleteProfileBanner() {
           </div>
         </div>
         <Button asChild size="sm" className="shrink-0 self-start sm:self-auto">
-          <Link href="/employee/profile">
+          <Link href="/employee/profile?tab=profile">
             Complete Profile
             <ArrowRight className="ml-1.5 size-4" />
           </Link>

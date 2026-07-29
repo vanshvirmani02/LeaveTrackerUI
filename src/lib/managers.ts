@@ -28,6 +28,26 @@ interface GetManagersResponse {
   message?: string;
 }
 
+export interface ManagerListFilters {
+  status?: "ACTIVE" | "INACTIVE";
+}
+
+export type ManagerStatusFilter = "all" | "active" | "inactive";
+
+function toApiManagerStatusFilter(
+  status: ManagerStatusFilter
+): ManagerListFilters["status"] | undefined {
+  if (status === "active") {
+    return "ACTIVE";
+  }
+
+  if (status === "inactive") {
+    return "INACTIVE";
+  }
+
+  return undefined;
+}
+
 function mapTeamMember(member: ApiTeamMember): ManagerTeamMember {
   return {
     id: member.id,
@@ -52,8 +72,13 @@ function mapApiManagerToManager(api: ApiManager): Manager {
   };
 }
 
-export async function getAllManagers(): Promise<Manager[]> {
-  const { data } = await API.get<GetManagersResponse>("/admin/managers");
+export async function getAllManagers(
+  status: ManagerStatusFilter = "all"
+): Promise<Manager[]> {
+  const apiStatus = toApiManagerStatusFilter(status);
+  const { data } = await API.get<GetManagersResponse>("/admin/managers", {
+    params: apiStatus ? { status: apiStatus } : undefined,
+  });
 
   if (!data.success) {
     throw new Error(data.message ?? "Failed to fetch managers");

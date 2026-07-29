@@ -13,26 +13,26 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DialogFooter, dialogFlushFooterClass } from "@/components/ui/dialog";
 import { FormField } from "@/components/shared/form-field";
+import { SearchableSelect } from "@/components/shared/searchable-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   createEmployee,
   getEmployeeManagerOptions,
+  isEmployeeEmailTaken,
   updateEmployee,
   type ManagerOption,
 } from "@/lib/employees";
 import {
   buildFieldErrors,
   PASSWORD_MIN_LENGTH,
+  PHONE_MAX_DIGITS,
+  NUMERIC_LIMITS,
+  MAX_SALARY_AMOUNT,
   sanitizeAlphaNameInput,
+  sanitizeNonNegativeDecimalInput,
+  sanitizeNonNegativeIntegerInput,
   sanitizePhoneInput,
   validateEmail,
   validatePassword,
@@ -237,13 +237,15 @@ function SectionHeader({ title }: { title: string }) {
 interface EmployeeFormWizardProps {
   mode: "add" | "edit";
   employee: Employee | null;
+  existingEmployees: Employee[];
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (employee?: Employee) => void;
 }
 
 export function EmployeeFormWizard({
   mode,
   employee,
+  existingEmployees,
   onClose,
   onSuccess,
 }: EmployeeFormWizardProps) {
@@ -307,13 +309,37 @@ export function EmployeeFormWizard({
     clearFieldError(String(key));
   };
 
+  const updateSalaryField = (key: keyof FormState, value: string) => {
+    updateField(
+      key,
+      sanitizeNonNegativeIntegerInput(value, NUMERIC_LIMITS.salaryDigits) as FormState[typeof key]
+    );
+  };
+
+  const updateExperienceField = (value: string) => {
+    updateField(
+      "yearsOfExperience",
+      sanitizeNonNegativeDecimalInput(value, {
+        maxDecimals: 1,
+        maxLength: NUMERIC_LIMITS.yearsOfExperienceDigits + 1,
+      })
+    );
+  };
+
   const validateStep = (step: WizardStep): boolean => {
     let validators: Array<{ field: string; error: string | null | undefined }> = [];
 
     if (step === "personal") {
+      const emailError = validateEmail(form.email);
+      const duplicateEmailError =
+        !emailError &&
+        isEmployeeEmailTaken(form.email, existingEmployees, employee?.id)
+          ? "An employee with this email already exists"
+          : null;
+
       validators = [
         { field: "name", error: validatePersonName(form.name, "full name") },
-        { field: "email", error: validateEmail(form.email) },
+        { field: "email", error: emailError ?? duplicateEmailError },
         { field: "contactNo", error: validatePhone(form.contactNo, "contact number") },
         {
           field: "password",
@@ -328,6 +354,11 @@ export function EmployeeFormWizard({
     }
 
     if (step === "job") {
+      if (isLoadingManagers) {
+        toast.error("Managers are still loading. Please wait.");
+        return false;
+      }
+
       validators = [
         {
           field: "joiningDate",
@@ -337,6 +368,9 @@ export function EmployeeFormWizard({
           field: "yearsOfExperience",
           error: validatePositiveNumber(form.yearsOfExperience, "Years of experience", {
             required: false,
+            allowZero: true,
+            integerOnly: false,
+            maxValue: NUMERIC_LIMITS.maxYearsOfExperience,
           }),
         },
       ];
@@ -344,28 +378,52 @@ export function EmployeeFormWizard({
 
     if (step === "salary" && isAdmin) {
       validators = [
-        { field: "ctc", error: validatePositiveNumber(form.ctc, "CTC", { required: false }) },
+        {
+          field: "ctc",
+          error: validatePositiveNumber(form.ctc, "CTC", {
+            required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
+          }),
+        },
         {
           field: "basicSalary",
-          error: validatePositiveNumber(form.basicSalary, "Basic salary", { required: false }),
+          error: validatePositiveNumber(form.basicSalary, "Basic salary", {
+            required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
+          }),
         },
-        { field: "hra", error: validatePositiveNumber(form.hra, "HRA", { required: false }) },
+        {
+          field: "hra",
+          error: validatePositiveNumber(form.hra, "HRA", {
+            required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
+          }),
+        },
         {
           field: "specialAllowance",
           error: validatePositiveNumber(form.specialAllowance, "Special allowance", {
             required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
           }),
         },
         {
           field: "providentFund",
           error: validatePositiveNumber(form.providentFund, "Provident fund", {
             required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
           }),
         },
         {
           field: "professionalTax",
           error: validatePositiveNumber(form.professionalTax, "Professional tax", {
             required: false,
+            integerOnly: true,
+            maxValue: MAX_SALARY_AMOUNT,
           }),
         },
       ];
@@ -425,6 +483,7 @@ export function EmployeeFormWizard({
           password: form.password,
         });
         toast.success(`${created.name} has been added`);
+        onSuccess(created);
       } else if (employee) {
         const updated = await updateEmployee(employee.id, {
           ...payload,
@@ -432,9 +491,9 @@ export function EmployeeFormWizard({
           managerId: form.managerId === "none" ? null : form.managerId,
         });
         toast.success(`${updated.name} has been updated`);
+        onSuccess(updated);
       }
 
-      onSuccess();
       onClose();
     } catch (error) {
       const message =
@@ -511,15 +570,22 @@ export function EmployeeFormWizard({
                 htmlFor={`${idPrefix}-contactNo`}
                 required
                 error={fieldErrors.contactNo}
+                description={`Enter a ${PHONE_MAX_DIGITS}-digit mobile number starting with 6, 7, 8, or 9.`}
               >
                 <Input
                   id={`${idPrefix}-contactNo`}
+                  data-testid="contactNo"
                   type="tel"
                   inputMode="numeric"
-                  placeholder="Enter contact number"
+                  autoComplete="tel"
+                  placeholder="10-digit mobile number"
+                  maxLength={PHONE_MAX_DIGITS}
                   value={form.contactNo}
                   onChange={(e) =>
-                    updateField("contactNo", sanitizePhoneInput(e.target.value))
+                    updateField(
+                      "contactNo",
+                      sanitizePhoneInput(e.target.value, PHONE_MAX_DIGITS)
+                    )
                   }
                   disabled={isSubmitting}
                 />
@@ -585,6 +651,7 @@ export function EmployeeFormWizard({
               <FormField label="Department" htmlFor={`${idPrefix}-department`}>
                 <Input
                   id={`${idPrefix}-department`}
+                  data-testid="department"
                   placeholder="Enter department"
                   value={form.department}
                   onChange={(e) => updateField("department", e.target.value)}
@@ -594,34 +661,30 @@ export function EmployeeFormWizard({
               <FormField label="Designation" htmlFor={`${idPrefix}-designation`}>
                 <Input
                   id={`${idPrefix}-designation`}
+                  data-testid="designation"
                   placeholder="Enter designation"
                   value={form.designation}
                   onChange={(e) => updateField("designation", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
-              <FormField label="Manager">
-                <Select
+              <FormField label="Manager" htmlFor={`${idPrefix}-manager`}>
+                <SearchableSelect
+                  id={`${idPrefix}-manager`}
+                  data-testid="manager"
                   value={form.managerId}
                   onValueChange={(value) => updateField("managerId", value)}
                   disabled={isSubmitting || isLoadingManagers}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue
-                      placeholder={
-                        isLoadingManagers ? "Loading managers..." : "Select manager"
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Select Manager</SelectItem>
-                    {managers.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
-                        {option.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder={
+                    isLoadingManagers ? "Loading managers..." : "Select manager"
+                  }
+                  searchPlaceholder="Search managers..."
+                  clearOption={{ value: "none", label: "Select Manager" }}
+                  options={managers.map((option) => ({
+                    value: option.id,
+                    label: option.name,
+                  }))}
+                />
               </FormField>
               <FormField
                 label="Joining Date"
@@ -645,12 +708,13 @@ export function EmployeeFormWizard({
               >
                 <Input
                   id={`${idPrefix}-yearsOfExperience`}
-                  type="number"
-                  min={0}
-                  step={0.5}
+                  data-testid="yearsOfExperience"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="0"
+                  maxLength={NUMERIC_LIMITS.yearsOfExperienceDigits + 1}
                   value={form.yearsOfExperience}
-                  onChange={(e) => updateField("yearsOfExperience", e.target.value)}
+                  onChange={(e) => updateExperienceField(e.target.value)}
                   disabled={isSubmitting || !isAdmin}
                   className={!isAdmin ? "bg-muted/30" : undefined}
                 />
@@ -663,6 +727,7 @@ export function EmployeeFormWizard({
                   }
                   className="flex flex-wrap gap-4 pt-0.5"
                   disabled={isSubmitting}
+                  data-testid="employmentType"
                 >
                   <div className="flex items-center gap-2">
                     <RadioGroupItem value="permanent" id={`${idPrefix}-permanent`} />
@@ -710,11 +775,13 @@ export function EmployeeFormWizard({
               <FormField label="CTC" htmlFor={`${idPrefix}-ctc`} error={fieldErrors.ctc}>
                 <Input
                   id={`${idPrefix}-ctc`}
-                  type="number"
-                  min={0}
+                  data-testid="ctc"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="Annual CTC"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.ctc}
-                  onChange={(e) => updateField("ctc", e.target.value)}
+                  onChange={(e) => updateSalaryField("ctc", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
@@ -725,20 +792,24 @@ export function EmployeeFormWizard({
               >
                 <Input
                   id={`${idPrefix}-basicSalary`}
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.basicSalary}
-                  onChange={(e) => updateField("basicSalary", e.target.value)}
+                  onChange={(e) => updateSalaryField("basicSalary", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
               <FormField label="HRA" htmlFor={`${idPrefix}-hra`} error={fieldErrors.hra}>
                 <Input
                   id={`${idPrefix}-hra`}
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.hra}
-                  onChange={(e) => updateField("hra", e.target.value)}
+                  onChange={(e) => updateSalaryField("hra", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
@@ -749,10 +820,12 @@ export function EmployeeFormWizard({
               >
                 <Input
                   id={`${idPrefix}-specialAllowance`}
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.specialAllowance}
-                  onChange={(e) => updateField("specialAllowance", e.target.value)}
+                  onChange={(e) => updateSalaryField("specialAllowance", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
@@ -763,10 +836,12 @@ export function EmployeeFormWizard({
               >
                 <Input
                   id={`${idPrefix}-providentFund`}
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.providentFund}
-                  onChange={(e) => updateField("providentFund", e.target.value)}
+                  onChange={(e) => updateSalaryField("providentFund", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
@@ -777,10 +852,12 @@ export function EmployeeFormWizard({
               >
                 <Input
                   id={`${idPrefix}-professionalTax`}
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  maxLength={NUMERIC_LIMITS.salaryDigits}
                   value={form.professionalTax}
-                  onChange={(e) => updateField("professionalTax", e.target.value)}
+                  onChange={(e) => updateSalaryField("professionalTax", e.target.value)}
                   disabled={isSubmitting}
                 />
               </FormField>
@@ -804,6 +881,7 @@ export function EmployeeFormWizard({
                   }
                   className="flex gap-4 pt-0.5"
                   disabled={isSubmitting}
+                  data-testid="payrollType"
                 >
                   <div className="flex items-center gap-2">
                     <RadioGroupItem value="monthly" id={`${idPrefix}-monthly`} />

@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { loginUser, mapApiUserToUser } from "@/lib/auth";
+import {
+  INACTIVE_ACCOUNT_MESSAGE,
+  isInactiveApiUser,
+  loginUser,
+  mapApiUserToUser,
+} from "@/lib/auth";
 import type { User, LoginPortal } from "@/types";
 
 interface AuthState {
@@ -34,6 +39,10 @@ export const useAuthStore = create<AuthState>()(
 
           if (!response.success) {
             throw new Error(response.message ?? "Login failed");
+          }
+
+          if (isInactiveApiUser(response.user)) {
+            throw new Error(INACTIVE_ACCOUNT_MESSAGE);
           }
 
           const user = mapApiUserToUser(response.user);

@@ -122,6 +122,8 @@ export interface CreateEmployeeInput {
   certifications?: EmployeeCertification[];
 }
 
+export type EmployeeStatus = "active" | "inactive";
+
 export interface UpdateEmployeeInput {
   name?: string;
   email?: string;
@@ -139,6 +141,7 @@ export interface UpdateEmployeeInput {
   skills?: EmployeeSkill[];
   primarySkill?: string;
   certifications?: EmployeeCertification[];
+  status?: EmployeeStatus;
 }
 
 export interface ManagerOption {
@@ -166,6 +169,23 @@ export interface GetManagersListResponse {
 export interface EmployeeListFilters {
   managerId?: string;
   managerName?: string;
+  status?: "ACTIVE" | "INACTIVE";
+}
+
+export type EmployeeStatusFilter = "all" | "active" | "inactive";
+
+export function toApiEmployeeStatusFilter(
+  status: EmployeeStatusFilter
+): EmployeeListFilters["status"] | undefined {
+  if (status === "active") {
+    return "ACTIVE";
+  }
+
+  if (status === "inactive") {
+    return "INACTIVE";
+  }
+
+  return undefined;
 }
 
 const employmentTypeFromApi: Record<ApiEmploymentType, EmploymentType> = {
@@ -353,6 +373,9 @@ function buildEmployeePayload(
   if ("certifications" in input && input.certifications !== undefined) {
     payload.certifications = mapCertificationsToApi(input.certifications);
   }
+  if ("status" in input && input.status !== undefined) {
+    payload.status = input.status === "inactive" ? "INACTIVE" : "ACTIVE";
+  }
 
   return payload;
 }
@@ -393,6 +416,10 @@ async function fetchEmployeesFromApi(
     params.managerName = filters.managerName;
   } else if (filters?.managerId) {
     params.managerId = filters.managerId;
+  }
+
+  if (filters?.status) {
+    params.status = filters.status;
   }
 
   const { data } = await API.get<GetEmployeesResponse>("/admin/employees", {
@@ -499,8 +526,10 @@ export async function loadEmployeesPageData(
   return { employees, managers };
 }
 
-export async function getEmployees(): Promise<Employee[]> {
-  const { employees } = await loadEmployeesPageData();
+export async function getEmployees(
+  filters?: EmployeeListFilters
+): Promise<Employee[]> {
+  const { employees } = await loadEmployeesPageData(filters);
   return employees;
 }
 
@@ -547,6 +576,65 @@ export async function deleteEmployee(id: string): Promise<void> {
   if (!data.success) {
     throw new Error(data.message ?? "Failed to delete employee");
   }
+}
+
+export function buildEmployeeEditInput(employee: Employee): UpdateEmployeeInput {
+  return {
+    name: employee.name,
+    email: employee.email,
+    contactNo: employee.contactNo ?? "",
+    joiningDate: employee.joinDate.slice(0, 10),
+    designation:
+      employee.designation === "—" ? undefined : employee.designation || undefined,
+    department: employee.department,
+    managerId: employee.managerId ? employee.managerId : null,
+    yearsOfExperience: employee.yearsOfExperience,
+    employmentType: employee.employmentType,
+    workLocation: employee.workLocation,
+    salary: employee.salary,
+    bank: employee.bank,
+    skills: employee.skills,
+    primarySkill: employee.primarySkill,
+    certifications: employee.certifications,
+  };
+}
+
+export async function updateEmployeeStatus(
+  employee: Employee,
+  status: EmployeeStatus
+): Promise<Employee> {
+  return updateEmployee(employee.id, {
+    ...buildEmployeeEditInput(employee),
+    status,
+  });
+}
+
+export function isEmployeeEmailTaken(
+  email: string,
+  employees: Employee[],
+  excludeId?: string
+): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
+  return employees.some(
+    (employee) =>
+      employee.id !== excludeId &&
+      employee.email.trim().toLowerCase() === normalized
+  );
+}
+
+export async function getEmployeePendingLeaveCount(
+  employeeName: string
+): Promise<number> {
+  const { getAdminLeaveRequests } = await import("@/lib/leave-requests");
+  const requests = await getAdminLeaveRequests({
+    employeeName,
+    status: "pending",
+  });
+  return requests.length;
 }
 
 async function mutateEmployeeApproval(

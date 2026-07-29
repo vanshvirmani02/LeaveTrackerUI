@@ -13,6 +13,8 @@ export interface LoginPayload {
   role: ApiRole;
 }
 
+export type ApiUserStatus = "ACTIVE" | "INACTIVE";
+
 export interface ApiUser {
   id: string;
   employeeId: string;
@@ -21,6 +23,7 @@ export interface ApiUser {
   joiningDate: string;
   role: ApiRole;
   isManager?: boolean;
+  status?: ApiUserStatus;
 }
 
 export interface LoginResponse {
@@ -58,6 +61,13 @@ export const portalToApi: Record<LoginPortal, ApiRole> = {
   employee: "EMPLOYEE",
 };
 
+export function isInactiveApiUser(user: ApiUser): boolean {
+  return String(user.status ?? "ACTIVE").toUpperCase() === "INACTIVE";
+}
+
+export const INACTIVE_ACCOUNT_MESSAGE =
+  "Your account is inactive. Please contact your administrator.";
+
 export function mapApiUserToUser(apiUser: ApiUser): User {
   return {
     id: apiUser.id,
@@ -88,6 +98,11 @@ export async function loginUser(
         headers: { "Content-Type": "application/json" },
       }
     );
+
+    if (data.success && isInactiveApiUser(data.user)) {
+      throw new Error(INACTIVE_ACCOUNT_MESSAGE);
+    }
+
     return data;
   } catch (error) {
     if (axios.isAxiosError(error)) {

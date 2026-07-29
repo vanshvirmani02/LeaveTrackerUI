@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { EmployeeBankCard } from "@/components/shared/employee-bank-card";
@@ -51,15 +52,28 @@ function FinancesSkeleton() {
   return <Skeleton className="h-64 w-full rounded-xl" />;
 }
 
+const PROFILE_TABS = new Set(["about", "profile", "finances"]);
+
 export default function EmployeeProfilePage() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab =
+    tabParam && PROFILE_TABS.has(tabParam) ? tabParam : "about";
+
   const [profile, setProfile] = useState<EmployeeProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("about");
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [isProfileTabLoading, setIsProfileTabLoading] = useState(false);
   const [isFinancesTabLoading, setIsFinancesTabLoading] = useState(false);
   const [hasLoadedSalary, setHasLoadedSalary] = useState(false);
   const [bankDialogOpen, setBankDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (tabParam && PROFILE_TABS.has(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     let cancelled = false;

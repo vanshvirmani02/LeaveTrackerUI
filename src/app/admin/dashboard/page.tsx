@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
   CalendarDays,
   ClipboardList,
+  UserMinus,
   Users,
   UserCheck,
 } from "lucide-react";
@@ -65,28 +66,51 @@ export default function AdminDashboardPage() {
     };
   }, []);
 
+  const inactiveEmployees = Math.max(
+    0,
+    adminStats.totalEmployees - adminStats.activeEmployees
+  );
+
+  const activeRate = useMemo(() => {
+    if (adminStats.totalEmployees <= 0) {
+      return "No employees yet";
+    }
+    const rate = Math.round(
+      (adminStats.activeEmployees / adminStats.totalEmployees) * 100
+    );
+    return `${rate}% active rate`;
+  }, [adminStats.activeEmployees, adminStats.totalEmployees]);
+
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <PageHeader
         title="Dashboard"
         description="Overview of your organization's leave management"
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
         <StatCard
           title="Total Employees"
           value={adminStats.totalEmployees}
-          change="+5 this month"
-          trend="up"
+          change={`${inactiveEmployees} inactive`}
+          trend={inactiveEmployees > 0 ? "down" : "neutral"}
           icon={Users}
           href="/admin/employees"
         />
         <StatCard
           title="Active Employees"
           value={adminStats.activeEmployees}
-          change="93% active rate"
+          change={activeRate}
           trend="up"
           icon={UserCheck}
+          href="/admin/employees"
+        />
+        <StatCard
+          title="Inactive Employees"
+          value={inactiveEmployees}
+          change="Deactivated accounts"
+          trend={inactiveEmployees > 0 ? "down" : "neutral"}
+          icon={UserMinus}
           href="/admin/employees"
         />
         <StatCard
@@ -106,9 +130,13 @@ export default function AdminDashboardPage() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <LeaveUtilizationChart data={leaveUtilization} />
-        <MonthlyLeaveTrendChart data={monthlyLeaveTrend} />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-stretch">
+        <div className="min-w-0 xl:min-h-[480px]">
+          <LeaveUtilizationChart data={leaveUtilization} />
+        </div>
+        <div className="min-w-0 xl:min-h-[480px]">
+          <MonthlyLeaveTrendChart data={monthlyLeaveTrend} />
+        </div>
       </div>
     </div>
   );

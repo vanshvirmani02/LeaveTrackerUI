@@ -1,6 +1,7 @@
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_MIN_DIGITS = 10;
-const PHONE_MAX_DIGITS = 15;
+const PHONE_MAX_DIGITS = 10;
+const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/;
 const PHONE_ALLOWED_REGEX = /^[+]?[\d\s()-]*$/;
 const PASSWORD_MIN_LENGTH = 6;
 
@@ -12,7 +13,29 @@ const BANK_BRANCH_REGEX = /^[A-Za-z0-9]+(?:[ ,.'-][A-Za-z0-9]+)*$/;
 const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
 const PERSON_NAME_REGEX = /^[A-Za-z]+(?:[ '.-][A-Za-z]+)*$/;
 
-export { PASSWORD_MIN_LENGTH };
+export { PASSWORD_MIN_LENGTH, PHONE_MIN_DIGITS, PHONE_MAX_DIGITS };
+
+export const NUMERIC_LIMITS = {
+  phoneDigits: PHONE_MAX_DIGITS,
+  salaryDigits: 12,
+  payrollAmountDigits: 12,
+  yearsOfExperienceDigits: 4,
+  maxYearsOfExperience: 60,
+  leaveQuotaDigits: 3,
+  bankAccountDigits: 18,
+  payrollDecimalPlaces: 2,
+  payrollInputMaxLength: 15,
+} as const;
+
+export const MAX_SALARY_AMOUNT = 10 ** NUMERIC_LIMITS.salaryDigits - 1;
+export const MAX_LEAVE_QUOTA = 10 ** NUMERIC_LIMITS.leaveQuotaDigits - 1;
+export const MAX_PAYROLL_AMOUNT = 999_999_999_999.99;
+
+export interface PhoneValidationOptions {
+  minDigits?: number;
+  maxDigits?: number;
+  indianMobile?: boolean;
+}
 
 export function sanitizePhoneInput(
   value: string,
@@ -24,6 +47,58 @@ export function sanitizePhoneInput(
 export function sanitizeDigitsInput(value: string, maxLength?: number): string {
   const digits = value.replace(/\D/g, "");
   return maxLength ? digits.slice(0, maxLength) : digits;
+}
+
+export function sanitizeNonNegativeIntegerInput(
+  value: string,
+  maxLength?: number
+): string {
+  return sanitizeDigitsInput(value, maxLength);
+}
+
+export function sanitizeNonNegativeDecimalInput(
+  value: string,
+  options?: { maxDecimals?: number; maxLength?: number }
+): string {
+  const maxDecimals = options?.maxDecimals ?? 2;
+  let cleaned = value.replace(/[^\d.]/g, "");
+  const dotIndex = cleaned.indexOf(".");
+
+  if (dotIndex === -1) {
+    return options?.maxLength ? cleaned.slice(0, options.maxLength) : cleaned;
+  }
+
+  const whole = cleaned.slice(0, dotIndex);
+  const fraction = cleaned
+    .slice(dotIndex + 1)
+    .replace(/\./g, "")
+    .slice(0, maxDecimals);
+
+  cleaned = fraction.length > 0 ? `${whole}.${fraction}` : `${whole}.`;
+
+  return options?.maxLength ? cleaned.slice(0, options.maxLength) : cleaned;
+}
+
+export function isValidNonNegativeInteger(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === "" || /^\d+$/.test(trimmed);
+}
+
+export function isValidNonNegativeDecimal(
+  value: string,
+  maxDecimals = 2
+): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return true;
+  }
+
+  const pattern =
+    maxDecimals > 0
+      ? new RegExp(`^\\d+(\\.\\d{1,${maxDecimals}})?$`)
+      : /^\d+$/;
+
+  return pattern.test(trimmed);
 }
 
 export function sanitizeIfscInput(value: string): string {
@@ -55,8 +130,13 @@ export function validateEmail(value: string): string | null {
 
 export function validatePhone(
   value: string,
-  fieldName = "contact number"
+  fieldName = "contact number",
+  options?: PhoneValidationOptions
 ): string | null {
+  const minDigits = options?.minDigits ?? PHONE_MIN_DIGITS;
+  const maxDigits = options?.maxDigits ?? PHONE_MAX_DIGITS;
+  const indianMobile = options?.indianMobile ?? true;
+
   const trimmed = value.trim();
   if (!trimmed) {
     return `Please enter your ${fieldName}`;
@@ -67,8 +147,17 @@ export function validatePhone(
   }
 
   const digits = trimmed.replace(/\D/g, "");
-  if (!/^\d{10,15}$/.test(digits)) {
-    return `Enter a valid phone number (${PHONE_MIN_DIGITS}-${PHONE_MAX_DIGITS} digits)`;
+
+  if (digits.length < minDigits || digits.length > maxDigits) {
+    return `Enter a valid ${minDigits}-digit ${fieldName}`;
+  }
+
+  if (indianMobile && !INDIAN_MOBILE_REGEX.test(digits)) {
+    return `Enter a valid ${minDigits}-digit mobile number starting with 6, 7, 8, or 9`;
+  }
+
+  if (/^(\d)\1+$/.test(digits)) {
+    return `Please enter a valid ${fieldName}`;
   }
 
   return null;
@@ -226,7 +315,55 @@ export function validateConfirmBankAccountNumber(
 export function validatePositiveNumber(
   value: string,
   fieldName: string,
-  options?: { required?: boolean }
+  options?: {
+    required?: boolean;
+    allowZero?: boolean;
+    integerOnly?: boolean;
+    maxValue?: number;
+  }
+): string | null {
+  const trimmed = value.trim();
+  const isRequired = options?.required !== false;
+  const allowZero = options?.allowZero ?? true;
+
+  if (!trimmed) {
+    return isRequired ? `${fieldName} is required` : null;
+  }
+
+  if (options?.integerOnly && !/^\d+$/.test(trimmed)) {
+    return `${fieldName} must be a whole number`;
+  }
+
+  if (!options?.integerOnly && !isValidNonNegativeDecimal(trimmed, 2)) {
+    return `${fieldName} must be a valid number`;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return `${fieldName} must be a valid number`;
+  }
+
+  if (options?.integerOnly && !Number.isInteger(parsed)) {
+    return `${fieldName} must be a whole number`;
+  }
+
+  if (parsed < 0 || (!allowZero && parsed === 0)) {
+    return allowZero
+      ? `${fieldName} cannot be negative`
+      : `${fieldName} must be greater than zero`;
+  }
+
+  if (options?.maxValue !== undefined && parsed > options.maxValue) {
+    return `${fieldName} cannot exceed ${options.maxValue}`;
+  }
+
+  return null;
+}
+
+export function validateNonNegativeAmount(
+  value: string,
+  fieldName: string,
+  options?: { required?: boolean; maxValue?: number }
 ): string | null {
   const trimmed = value.trim();
   const isRequired = options?.required !== false;
@@ -237,7 +374,86 @@ export function validatePositiveNumber(
 
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0) {
+    return `${fieldName} cannot be negative`;
+  }
+
+  if (!isValidNonNegativeDecimal(trimmed, 2)) {
     return `${fieldName} must be a valid number`;
+  }
+
+  if (options?.maxValue !== undefined && parsed > options.maxValue) {
+    return `${fieldName} cannot exceed ${options.maxValue.toLocaleString("en-IN")}`;
+  }
+
+  return null;
+}
+
+export function validateMaxNotGreaterThan(
+  maxValue: string,
+  limitValue: string,
+  maxFieldName: string,
+  limitFieldName: string
+): string | null {
+  const maxTrimmed = maxValue.trim();
+  if (!maxTrimmed) {
+    return null;
+  }
+
+  const max = Number(maxTrimmed);
+  const limit = Number(limitValue.trim());
+
+  if (!Number.isFinite(max) || !Number.isFinite(limit)) {
+    return null;
+  }
+
+  if (max > limit) {
+    return `${maxFieldName} cannot be greater than ${limitFieldName}`;
+  }
+
+  return null;
+}
+
+export function validateDuplicateName(
+  value: string,
+  existingNames: string[],
+  options?: { exclude?: string; fieldName?: string }
+): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const normalized = trimmed.toLowerCase();
+  const exclude = options?.exclude?.trim().toLowerCase();
+  const fieldName = options?.fieldName ?? "name";
+
+  const isDuplicate = existingNames.some((name) => {
+    const candidate = name.trim().toLowerCase();
+    if (!candidate) {
+      return false;
+    }
+    if (exclude && candidate === exclude) {
+      return false;
+    }
+    return candidate === normalized;
+  });
+
+  if (isDuplicate) {
+    return `A ${fieldName} with this name already exists`;
+  }
+
+  return null;
+}
+
+export function validateFiscalYearStart(value: string): string | null {
+  const requiredError = validateRequired(value, "Fiscal year start is required");
+  if (requiredError) {
+    return requiredError;
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "Enter a valid fiscal year start date";
   }
 
   return null;

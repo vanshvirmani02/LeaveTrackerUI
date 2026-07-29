@@ -187,12 +187,19 @@ export function parseHolidayCsv(content: string): {
     const record: Record<string, string | undefined> = {};
 
     for (const [columnIndex, field] of columnMap.entries()) {
-      record[field] = values[columnIndex]?.trim() ?? "";
+      const value = values[columnIndex]?.trim() ?? "";
+      if (field === "holidayName") {
+        record.holidayName = value;
+      } else if (field === "date") {
+        record.date = value;
+      } else if (field === "type") {
+        record.type = normalizeHolidayType(value) ?? "public";
+      }
     }
 
     const holidayName = record.holidayName?.trim() ?? "";
     const date = toDateInputValue(record.date ?? "");
-    const type = normalizeHolidayType(record.type ?? "");
+    const type = record.type ?? "public";
 
     if (!holidayName) {
       errors.push({ rowNumber, message: "Holiday name is required." });
