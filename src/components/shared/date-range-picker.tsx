@@ -24,6 +24,7 @@ interface DateRangePickerProps {
   onChange: (value: DateRangeValue | undefined) => void;
   placeholder?: string;
   className?: string;
+  restrictEndToToday?: boolean;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -55,15 +56,23 @@ function isCompleteRange(range?: DateRange): range is { from: Date; to: Date } {
   return Boolean(range?.from && range?.to);
 }
 
+function startOfDay(date: Date): Date {
+  const normalized = new Date(date);
+  normalized.setHours(0, 0, 0, 0);
+  return normalized;
+}
+
 export function DateRangePicker({
   value,
   onChange,
   placeholder = "dd.mm.yyyy -> dd.mm.yyyy",
   className,
+  restrictEndToToday = false,
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [draftRange, setDraftRange] = useState<DateRange | undefined>();
   const [month, setMonth] = useState<Date | undefined>();
+  const today = useMemo(() => startOfDay(new Date()), []);
 
   const committedRange = useMemo(() => toDateRange(value), [value]);
 
@@ -76,6 +85,14 @@ export function DateRangePicker({
   }, [placeholder, value]);
 
   const hasValue = Boolean(value?.startDate && value?.endDate);
+
+  const disabledDays = useMemo(() => {
+    if (!restrictEndToToday) {
+      return undefined;
+    }
+
+    return (date: Date) => startOfDay(date).getTime() > today.getTime();
+  }, [restrictEndToToday, today]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -91,13 +108,23 @@ export function DateRangePicker({
   const handleSelect = (range: DateRange | undefined) => {
     setDraftRange(range);
 
-    if (isCompleteRange(range)) {
-      onChange({
-        startDate: toApiDate(range.from),
-        endDate: toApiDate(range.to),
-      });
-      setOpen(false);
+    if (!isCompleteRange(range)) {
+      return;
     }
+
+    if (
+      restrictEndToToday &&
+      startOfDay(range.to).getTime() > today.getTime()
+    ) {
+      setDraftRange({ from: range.from, to: undefined });
+      return;
+    }
+
+    onChange({
+      startDate: toApiDate(range.from),
+      endDate: toApiDate(range.to),
+    });
+    setOpen(false);
   };
 
   const handleClear = () => {
@@ -130,10 +157,13 @@ export function DateRangePicker({
           <Calendar
             mode="range"
             numberOfMonths={2}
+            showOutsideDays={false}
             month={month}
             onMonthChange={setMonth}
             selected={draftRange}
             onSelect={handleSelect}
+            disabled={disabledDays}
+            excludeDisabled
             resetOnSelect
           />
         </PopoverContent>

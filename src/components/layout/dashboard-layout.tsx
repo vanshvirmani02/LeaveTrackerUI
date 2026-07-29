@@ -50,7 +50,7 @@ export function DashboardLayout({ children, role, user }: DashboardLayoutProps) 
 
       <div
         className={cn(
-          "flex min-h-screen flex-col transition-all duration-300",
+          "flex min-h-screen min-w-0 flex-col transition-all duration-300",
           collapsed ? "lg:pl-[68px]" : "lg:pl-64"
         )}
       >
@@ -60,7 +60,7 @@ export function DashboardLayout({ children, role, user }: DashboardLayoutProps) 
           onMobileMenuToggle={() => setMobileOpen(true)}
         />
         {role === "employee" && <CompleteProfileBanner />}
-        <main className="flex-1 p-4 lg:p-6">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-hidden p-4 lg:p-6">{children}</main>
       </div>
     </div>
   );

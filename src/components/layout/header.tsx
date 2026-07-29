@@ -32,7 +32,7 @@ export function Header({ user, onMobileMenuToggle }: HeaderProps) {
 
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden md:block">
-          <Input placeholder="Search..." className="w-64" />
+          <Input placeholder="Search..." className="w-40 lg:w-52 xl:w-64" />
         </div>
         <ThemeToggle />
         <NotificationsPopover />

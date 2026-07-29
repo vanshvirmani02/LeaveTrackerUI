@@ -27,6 +27,8 @@ interface ApiLeaveRequest {
   emergencyContactNo?: string;
   location?: string;
   rejectionReason?: string;
+  approvalReason?: string;
+  approvedBy?: string | { name?: string; employeeName?: string } | null;
   attachmentDoc?: string;
   createdAt?: string;
   appliedDate?: string;
@@ -84,6 +86,47 @@ function toUpperStatus(status: LeaveStatus): ApiLeaveStatus {
   }
 }
 
+function mapApprovedBy(
+  value: ApiLeaveRequest["approvedBy"]
+): string {
+  if (!value) {
+    return "";
+  }
+
+  if (typeof value === "string") {
+    return formatApprovedByLabel(value);
+  }
+
+  return value.name?.trim() || value.employeeName?.trim() || "";
+}
+
+function formatApprovedByLabel(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "";
+  }
+
+  const normalized = trimmed.toUpperCase();
+  if (normalized === "MANAGER") {
+    return "Manager";
+  }
+
+  if (normalized === "ADMIN") {
+    return "Admin";
+  }
+
+  return trimmed;
+}
+
+function mapNullableText(value?: string | null): string {
+  const trimmed = value?.trim();
+  return trimmed || "";
+}
+
+function mapEmployeeDisplayName(api: ApiLeaveRequest): string {
+  return mapNullableText(api.employeeName) || mapNullableText(api.employeeId) || "—";
+}
+
 function mapApiLeaveRequestToLeaveRequest(api: ApiLeaveRequest): LeaveRequest {
   const start = new Date(api.startDate);
   const end = new Date(api.endDate);
@@ -103,10 +146,15 @@ function mapApiLeaveRequestToLeaveRequest(api: ApiLeaveRequest): LeaveRequest {
       ? api.leaveType?.id ?? api.leaveType?._id ?? ""
       : "");
 
+  const status = mapStatus(api.status);
+  const reason = mapNullableText(api.reason);
+  const approvalReason = mapNullableText(api.approvalReason);
+  const rejectionReason = mapNullableText(api.rejectionReason);
+
   return {
     id: api.id,
-    employeeId: api.employeeId ?? "",
-    employeeName: api.employeeName ?? "—",
+    employeeId: mapNullableText(api.employeeId) || "—",
+    employeeName: mapEmployeeDisplayName(api),
     leaveType: leaveTypeName,
     leaveTypeId,
     startDate: api.startDate,
@@ -115,16 +163,20 @@ function mapApiLeaveRequestToLeaveRequest(api: ApiLeaveRequest): LeaveRequest {
     requestedLeaveDays:
       api.requestedLeaveDays ?? api.days ?? api.noOfDays ?? calculatedDays,
     currentLeaveBalance:
-      api.currentLeaveBalance ?? api.availableLeave ?? api.availableLeaves,
+      api.currentLeaveBalance ?? api.availableLeave ?? api.availableLeaves ?? undefined,
     totalAvailableLeaves:
       api.totalAvailableLeaves ?? api.allocatedLeaves,
-    status: mapStatus(api.status),
-    manager: api.managerName ?? "—",
-    managerId: api.managerId ?? "",
-    reason: api.reason ?? "",
+    status,
+    manager: mapNullableText(api.managerName) || "—",
+    managerId: mapNullableText(api.managerId),
+    reason,
     emergencyContactNo: api.emergencyContactNo,
     location: api.location,
-    rejectionReason: api.rejectionReason,
+    rejectionReason:
+      rejectionReason || (status === "rejected" ? reason : undefined),
+    approvalReason:
+      approvalReason || (status === "approved" ? reason : undefined),
+    approvedBy: mapApprovedBy(api.approvedBy),
     appliedDate: api.appliedDate ?? api.createdAt ?? api.startDate,
     halfDay: api.halfDay,
     halfDayPeriod: api.halfDayPeriod,

@@ -96,7 +96,7 @@ export default function TeamBalancesPage() {
                     total > 0 ? Math.round((bal.consumedLeaves / total) * 100) : 0;
 
                   return (
-                    <TableRow key={bal.id}>
+                    <TableRow key={`${bal.employeeId}-${bal.leaveTypeId}`}>
                       <TableCell className="font-medium">{bal.employeeId}</TableCell>
                       <TableCell>{bal.leaveName}</TableCell>
                       <TableCell>{bal.policyName || "—"}</TableCell>

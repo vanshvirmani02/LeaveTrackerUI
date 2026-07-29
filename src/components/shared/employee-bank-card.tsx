@@ -24,6 +24,7 @@ import {
   hasFieldErrors,
   sanitizeAlphaNameInput,
   sanitizeDigitsInput,
+  NUMERIC_LIMITS,
   sanitizeIfscInput,
   validateAccountHolderName,
   validateBankAccountNumber,
@@ -274,9 +275,15 @@ export function EmployeeBankCard({
               <Input
                 id="bank-account-number"
                 inputMode="numeric"
+                maxLength={NUMERIC_LIMITS.bankAccountDigits}
                 value={accountNumber}
                 onChange={(e) => {
-                  setAccountNumber(sanitizeDigitsInput(e.target.value, 18));
+                  setAccountNumber(
+                    sanitizeDigitsInput(
+                      e.target.value,
+                      NUMERIC_LIMITS.bankAccountDigits
+                    )
+                  );
                   clearFieldError("accountNumber");
                 }}
                 disabled={isSaving}
@@ -291,9 +298,15 @@ export function EmployeeBankCard({
               <Input
                 id="bank-confirm-account"
                 inputMode="numeric"
+                maxLength={NUMERIC_LIMITS.bankAccountDigits}
                 value={confirmAccountNumber}
                 onChange={(e) => {
-                  setConfirmAccountNumber(sanitizeDigitsInput(e.target.value, 18));
+                  setConfirmAccountNumber(
+                    sanitizeDigitsInput(
+                      e.target.value,
+                      NUMERIC_LIMITS.bankAccountDigits
+                    )
+                  );
                   clearFieldError("confirmAccountNumber");
                 }}
                 disabled={isSaving}

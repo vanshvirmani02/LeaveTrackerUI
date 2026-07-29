@@ -38,9 +38,15 @@ import {
 import {
   buildFieldErrors,
   hasFieldErrors,
+  sanitizeNonNegativeIntegerInput,
+  NUMERIC_LIMITS,
+  MAX_LEAVE_QUOTA,
+  validateDuplicateName,
+  validateMaxNotGreaterThan,
   validatePositiveNumber,
   validateRequired,
   validateSelect,
+  firstValidationError,
 } from "@/lib/form-validation";
 import { useFormErrors } from "@/hooks/use-form-errors";
 import type { AccrualType, LeaveType } from "@/types";
@@ -167,6 +173,7 @@ function ReadOnlyField({ label, value }: { label: string; value: ReactNode }) {
 
 interface LeaveTypeModalProps {
   state: LeaveTypeModalState | null;
+  existingLeaveTypes: LeaveType[];
   onClose: () => void;
   onSuccess: () => void;
   onEdit: (item: LeaveType) => void;
@@ -174,6 +181,7 @@ interface LeaveTypeModalProps {
 
 export function LeaveTypeModal({
   state,
+  existingLeaveTypes,
   onClose,
   onSuccess,
   onEdit,
@@ -222,6 +230,7 @@ export function LeaveTypeModal({
               key={formKey}
               mode={mode}
               item={item}
+              existingLeaveTypes={existingLeaveTypes}
               onClose={onClose}
               onSuccess={onSuccess}
             />
@@ -311,17 +320,18 @@ function LeaveTypeView({
 function LeaveTypeForm({
   mode,
   item,
+  existingLeaveTypes,
   onClose,
   onSuccess,
 }: {
   mode: "add" | "edit";
   item: LeaveType | null;
+  existingLeaveTypes: LeaveType[];
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [form, setForm] = useState<FormState>(() =>
-    mode === "edit" && item ? itemToForm(item) : emptyForm
-  );
+  const initialForm = mode === "edit" && item ? itemToForm(item) : emptyForm;
+  const [form, setForm] = useState<FormState>(initialForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { errors, setFormErrors, clearFieldError } = useFormErrors<LeaveTypeField>();
 
@@ -330,25 +340,101 @@ function LeaveTypeForm({
     clearFieldError(key as LeaveTypeField);
   };
 
+  const handleCarryForwardChange = (checked: boolean) => {
+    setForm((prev) => ({
+      ...prev,
+      carryForward: checked,
+      maxCarryForward: checked ? prev.maxCarryForward : "",
+    }));
+    clearFieldError("maxCarryForward");
+  };
+
+  const validateMaxCarryForward = (): string | null => {
+    if (!form.carryForward) {
+      if (!form.maxCarryForward.trim()) {
+        return null;
+      }
+
+      return firstValidationError(
+        validatePositiveNumber(form.maxCarryForward, "Max carry forward", {
+          required: false,
+          allowZero: true,
+          integerOnly: true,
+          maxValue: MAX_LEAVE_QUOTA,
+        }),
+        validateMaxNotGreaterThan(
+          form.maxCarryForward,
+          form.annualQuota,
+          "Max carry forward",
+          "annual quota"
+        )
+      );
+    }
+
+    return firstValidationError(
+      validateRequired(form.maxCarryForward, "Max carry forward is required"),
+      validatePositiveNumber(form.maxCarryForward, "Max carry forward", {
+        required: true,
+        allowZero: false,
+        integerOnly: true,
+        maxValue: MAX_LEAVE_QUOTA,
+      }),
+      validateMaxNotGreaterThan(
+        form.maxCarryForward,
+        form.annualQuota,
+        "Max carry forward",
+        "annual quota"
+      )
+    );
+  };
+
+  const handleReset = () => {
+    setForm(initialForm);
+    setFormErrors({});
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    const leaveNames = existingLeaveTypes.map((leaveType) => leaveType.leaveName);
+    const policyNames = existingLeaveTypes.map((leaveType) => leaveType.policyName);
+
     const nextErrors = buildFieldErrors<LeaveTypeField>([
-      { field: "leaveName", error: validateRequired(form.leaveName, "Leave name is required") },
+      {
+        field: "leaveName",
+        error: firstValidationError(
+          validateRequired(form.leaveName, "Leave name is required"),
+          validateDuplicateName(form.leaveName, leaveNames, {
+            exclude: mode === "edit" ? item?.leaveName : undefined,
+            fieldName: "leave name",
+          })
+        ),
+      },
       {
         field: "policyName",
-        error: validateRequired(form.policyName, "Policy name is required"),
+        error: firstValidationError(
+          validateRequired(form.policyName, "Policy name is required"),
+          validateDuplicateName(form.policyName, policyNames, {
+            exclude: mode === "edit" ? item?.policyName : undefined,
+            fieldName: "policy name",
+          })
+        ),
       },
-      { field: "annualQuota", error: validatePositiveNumber(form.annualQuota, "Annual quota") },
+      {
+        field: "annualQuota",
+        error: validatePositiveNumber(form.annualQuota, "Annual quota", {
+          allowZero: false,
+          integerOnly: true,
+          maxValue: MAX_LEAVE_QUOTA,
+        }),
+      },
       {
         field: "accrualType",
         error: validateSelect(form.accrualType, "Please select an accrual type"),
       },
       {
         field: "maxCarryForward",
-        error: form.maxCarryForward.trim()
-          ? validatePositiveNumber(form.maxCarryForward, "Max carry forward")
-          : null,
+        error: validateMaxCarryForward(),
       },
     ]);
 
@@ -359,14 +445,15 @@ function LeaveTypeForm({
     }
 
     const annualQuota = Number(form.annualQuota);
-    const maxCarryForward = form.maxCarryForward.trim()
-      ? Number(form.maxCarryForward)
-      : 0;
+    const maxCarryForward =
+      form.carryForward && form.maxCarryForward.trim()
+        ? Number(form.maxCarryForward)
+        : 0;
 
     const payload = {
       leaveName: form.leaveName,
       annualQuota,
-      accrualType: form.accrualType,
+      accrualType: form.accrualType as AccrualType,
       carryForward: form.carryForward,
       maxCarryForward,
       encashment: form.encashment,
@@ -428,11 +515,20 @@ function LeaveTypeForm({
             <FormField label="Annual Quota" htmlFor="annual-quota" required error={errors.annualQuota}>
               <Input
                 id="annual-quota"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                maxLength={NUMERIC_LIMITS.leaveQuotaDigits}
                 placeholder={placeholders.annualQuota}
                 value={form.annualQuota}
-                onChange={(e) => updateField("annualQuota", e.target.value)}
+                onChange={(e) =>
+                  updateField(
+                    "annualQuota",
+                    sanitizeNonNegativeIntegerInput(
+                      e.target.value,
+                      NUMERIC_LIMITS.leaveQuotaDigits
+                    )
+                  )
+                }
                 disabled={isSubmitting}
               />
             </FormField>
@@ -463,29 +559,36 @@ function LeaveTypeForm({
               <Switch
                 id="carry-forward"
                 checked={form.carryForward}
-                onCheckedChange={(checked) => updateField("carryForward", checked)}
+                onCheckedChange={handleCarryForwardChange}
                 disabled={isSubmitting}
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="max-carry-forward">Max Carry Forward</Label>
+            <FormField
+              label="Max Carry Forward"
+              htmlFor="max-carry-forward"
+              required={form.carryForward}
+              error={errors.maxCarryForward}
+            >
               <Input
                 id="max-carry-forward"
-                type="number"
-                min={0}
-                aria-invalid={Boolean(errors.maxCarryForward)}
+                type="text"
+                inputMode="numeric"
+                maxLength={NUMERIC_LIMITS.leaveQuotaDigits}
                 placeholder={placeholders.maxCarryForward}
                 value={form.maxCarryForward}
-                onChange={(e) => updateField("maxCarryForward", e.target.value)}
+                onChange={(e) =>
+                  updateField(
+                    "maxCarryForward",
+                    sanitizeNonNegativeIntegerInput(
+                      e.target.value,
+                      NUMERIC_LIMITS.leaveQuotaDigits
+                    )
+                  )
+                }
                 disabled={isSubmitting || !form.carryForward}
               />
-              {errors.maxCarryForward ? (
-                <p className="text-xs leading-relaxed text-destructive" role="alert">
-                  {errors.maxCarryForward}
-                </p>
-              ) : null}
-            </div>
+            </FormField>
 
             <div className="flex items-center justify-between rounded-lg border px-3 py-2">
               <Label htmlFor="encashment">Encashment</Label>
@@ -568,6 +671,17 @@ function LeaveTypeForm({
       </div>
 
       <DialogFooter className={modalFooterClass}>
+        {mode === "add" ? (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleReset}
+            disabled={isSubmitting}
+            data-testid="reset-leave-type-form"
+          >
+            Reset
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"

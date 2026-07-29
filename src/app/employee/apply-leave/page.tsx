@@ -31,6 +31,7 @@ import {
   buildFieldErrors,
   hasFieldErrors,
   sanitizePhoneInput,
+  PHONE_MAX_DIGITS,
   validateDateRange,
   validatePhone,
   validateRequired,
@@ -574,10 +575,13 @@ export default function ApplyLeavePage() {
                   id="emergencyContactNo"
                   type="tel"
                   inputMode="numeric"
-                  placeholder="Enter emergency contact number"
+                  placeholder="10-digit mobile number"
+                  maxLength={PHONE_MAX_DIGITS}
                   value={emergencyContactNo}
                   onChange={(e) => {
-                    setEmergencyContactNo(sanitizePhoneInput(e.target.value));
+                    setEmergencyContactNo(
+                      sanitizePhoneInput(e.target.value, PHONE_MAX_DIGITS)
+                    );
                     clearFieldError("emergencyContactNo");
                   }}
                   disabled={isLoading || isSubmitting}

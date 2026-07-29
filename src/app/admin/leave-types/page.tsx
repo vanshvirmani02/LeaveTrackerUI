@@ -138,8 +138,8 @@ export default function LeaveTypesPage() {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          className="opacity-60 transition-opacity group-hover:opacity-100"
                           aria-label={`View ${item.leaveName}`}
+                          data-testid="view-leave-type"
                           onClick={() => setModal({ mode: "view", item })}
                         >
                           <Eye className="size-4" />
@@ -147,8 +147,8 @@ export default function LeaveTypesPage() {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          className="opacity-60 transition-opacity group-hover:opacity-100"
                           aria-label={`Edit ${item.leaveName}`}
+                          data-testid="edit-leave-type"
                           onClick={() => setModal({ mode: "edit", item })}
                         >
                           <Pencil className="size-4" />
@@ -156,8 +156,9 @@ export default function LeaveTypesPage() {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          className="text-destructive opacity-60 transition-opacity group-hover:opacity-100 hover:text-destructive"
+                          className="text-destructive hover:text-destructive"
                           aria-label={`Delete ${item.leaveName}`}
+                          data-testid="delete-leave-type"
                           onClick={() => setDeleting(item)}
                         >
                           <Trash2 className="size-4" />
@@ -174,6 +175,7 @@ export default function LeaveTypesPage() {
 
       <LeaveTypeModal
         state={modal}
+        existingLeaveTypes={list}
         onClose={() => setModal(null)}
         onSuccess={refreshLeaves}
         onEdit={(item) => setModal({ mode: "edit", item })}

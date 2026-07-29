@@ -186,6 +186,8 @@ export interface LeaveRequest {
   emergencyContactNo?: string;
   location?: string;
   rejectionReason?: string;
+  approvalReason?: string;
+  approvedBy?: string;
   appliedDate: string;
   halfDay?: boolean;
   halfDayPeriod?: HalfDayPeriod;

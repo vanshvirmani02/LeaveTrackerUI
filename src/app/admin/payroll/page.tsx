@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   Loader2,
@@ -22,7 +22,11 @@ import { useFormErrors } from "@/hooks/use-form-errors";
 import {
   buildFieldErrors,
   hasFieldErrors,
+  validateNonNegativeAmount,
   validateRequired,
+  sanitizeNonNegativeDecimalInput,
+  NUMERIC_LIMITS,
+  MAX_PAYROLL_AMOUNT,
 } from "@/lib/form-validation";
 import {
   Dialog,
@@ -95,7 +99,7 @@ export default function AdminPayrollPage() {
   const [rejectTarget, setRejectTarget] = useState<PayrollEntry | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const { errors, setFormErrors, clearFieldError, clearAllErrors } =
-    useFormErrors<"rejectionReason">();
+    useFormErrors<"rejectionReason" | "grossSalary" | "deduction" | "bonus">();
 
   const loadPayroll = useCallback(async () => {
     setIsLoading(true);
@@ -160,18 +164,38 @@ export default function AdminPayrollPage() {
     event.preventDefault();
     if (!editTarget) return;
 
+    const nextErrors = buildFieldErrors<"grossSalary" | "deduction" | "bonus">([
+      {
+        field: "grossSalary",
+        error: validateNonNegativeAmount(grossSalary, "Gross salary", {
+          required: true,
+          maxValue: MAX_PAYROLL_AMOUNT,
+        }),
+      },
+      {
+        field: "deduction",
+        error: validateNonNegativeAmount(deduction, "Deduction", {
+          required: true,
+          maxValue: MAX_PAYROLL_AMOUNT,
+        }),
+      },
+      {
+        field: "bonus",
+        error: validateNonNegativeAmount(bonus, "Bonus", {
+          required: true,
+          maxValue: MAX_PAYROLL_AMOUNT,
+        }),
+      },
+    ]);
+
+    setFormErrors(nextErrors);
+    if (hasFieldErrors(nextErrors)) {
+      return;
+    }
+
     const parsedGross = Number(grossSalary);
     const parsedDeduction = Number(deduction);
     const parsedBonus = Number(bonus);
-
-    if (
-      Number.isNaN(parsedGross) ||
-      Number.isNaN(parsedDeduction) ||
-      Number.isNaN(parsedBonus)
-    ) {
-      toast.error("Enter valid numeric amounts");
-      return;
-    }
 
     setIsSaving(true);
     try {
@@ -257,6 +281,23 @@ export default function AdminPayrollPage() {
 
     await handleStatusAction(rejectTarget, "REJECT", rejectionReason);
   };
+
+  const previewNetSalary = useMemo(() => {
+    const gross = Number(grossSalary);
+    const ded = Number(deduction);
+    const bon = Number(bonus);
+    if (
+      Number.isNaN(gross) ||
+      Number.isNaN(ded) ||
+      Number.isNaN(bon) ||
+      gross < 0 ||
+      ded < 0 ||
+      bon < 0
+    ) {
+      return null;
+    }
+    return gross - ded + bon;
+  }, [grossSalary, deduction, bonus]);
 
   return (
     <div className="space-y-6">
@@ -571,36 +612,78 @@ export default function AdminPayrollPage() {
             className="space-y-5"
             noValidate
           >
-            <FormField label="Gross Salary" htmlFor="grossSalary" required>
+            <FormField
+              label="Gross Salary"
+              htmlFor="grossSalary"
+              required
+              error={errors.grossSalary}
+            >
               <Input
                 id="grossSalary"
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                maxLength={NUMERIC_LIMITS.payrollInputMaxLength}
                 value={grossSalary}
-                onChange={(event) => setGrossSalary(event.target.value)}
+                onChange={(event) => {
+                  setGrossSalary(
+                    sanitizeNonNegativeDecimalInput(event.target.value, {
+                      maxDecimals: NUMERIC_LIMITS.payrollDecimalPlaces,
+                      maxLength: NUMERIC_LIMITS.payrollInputMaxLength,
+                    })
+                  );
+                  clearFieldError("grossSalary");
+                }}
               />
             </FormField>
-            <FormField label="Deduction" htmlFor="deduction" required>
+            <FormField
+              label="Deduction"
+              htmlFor="deduction"
+              required
+              error={errors.deduction}
+            >
               <Input
                 id="deduction"
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                maxLength={NUMERIC_LIMITS.payrollInputMaxLength}
                 value={deduction}
-                onChange={(event) => setDeduction(event.target.value)}
+                onChange={(event) => {
+                  setDeduction(
+                    sanitizeNonNegativeDecimalInput(event.target.value, {
+                      maxDecimals: NUMERIC_LIMITS.payrollDecimalPlaces,
+                      maxLength: NUMERIC_LIMITS.payrollInputMaxLength,
+                    })
+                  );
+                  clearFieldError("deduction");
+                }}
               />
             </FormField>
-            <FormField label="Bonus" htmlFor="bonus" required>
+            <FormField label="Bonus" htmlFor="bonus" required error={errors.bonus}>
               <Input
                 id="bonus"
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                maxLength={NUMERIC_LIMITS.payrollInputMaxLength}
                 value={bonus}
-                onChange={(event) => setBonus(event.target.value)}
+                onChange={(event) => {
+                  setBonus(
+                    sanitizeNonNegativeDecimalInput(event.target.value, {
+                      maxDecimals: NUMERIC_LIMITS.payrollDecimalPlaces,
+                      maxLength: NUMERIC_LIMITS.payrollInputMaxLength,
+                    })
+                  );
+                  clearFieldError("bonus");
+                }}
               />
             </FormField>
+            {previewNetSalary !== null && (
+              <div className="rounded-lg border bg-muted/30 p-3 text-sm">
+                <p className="text-muted-foreground">Net Salary (preview)</p>
+                <p className="text-lg font-semibold">
+                  {formatCurrency(previewNetSalary)}
+                </p>
+              </div>
+            )}
             <DialogFooter>
               <Button
                 type="button"

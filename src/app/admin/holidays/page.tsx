@@ -221,9 +221,20 @@ export default function HolidaysPage() {
     event.preventDefault();
 
     const holidayName = form.holidayName.trim();
+    const holidayDate = toDateInputValue(form.date);
+    const duplicateDate = holidays.some(
+      (holiday) =>
+        toDateInputValue(holiday.date) === holidayDate &&
+        holiday.id !== editingHoliday?.id
+    );
+
     const nextErrors = buildFieldErrors<HolidayField>([
       { field: "holidayName", error: validateRequired(holidayName, "Holiday name is required") },
       { field: "date", error: validateRequired(form.date, "Date is required") },
+      {
+        field: "date",
+        error: duplicateDate ? "A holiday already exists on this date" : null,
+      },
     ]);
 
     setFormErrors(nextErrors);

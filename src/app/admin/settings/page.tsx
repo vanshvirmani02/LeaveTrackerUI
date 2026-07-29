@@ -20,6 +20,7 @@ import { useFormErrors } from "@/hooks/use-form-errors";
 import {
   buildFieldErrors,
   hasFieldErrors,
+  validateFiscalYearStart,
   validateRequired,
 } from "@/lib/form-validation";
 import type { AdminSettings } from "@/types";
@@ -27,7 +28,8 @@ import type { AdminSettings } from "@/types";
 const DEFAULT_LEAVE_SETTINGS = {
   weekendAsWorkingDay: false,
   autoApproveSickLeave: false,
-  emailNotification: true,
+  emailOnApproval: true,
+  emailOnRejection: true,
 };
 
 type SettingsFormState = {
@@ -37,7 +39,8 @@ type SettingsFormState = {
   fiscalYearStart: string;
   weekendAsWorkingDay: boolean;
   autoApproveSickLeave: boolean;
-  emailNotification: boolean;
+  emailOnApproval: boolean;
+  emailOnRejection: boolean;
 };
 
 type SettingsField = "organizationName" | "timezone" | "fiscalYearStart";
@@ -55,6 +58,8 @@ function toFormState(settings: AdminSettings | undefined): SettingsFormState {
     return EMPTY_FORM;
   }
 
+  const emailEnabled = settings.leaveSettings.emailNotification;
+
   return {
     settingsId: settings.id,
     organizationName: settings.organization.organizationName,
@@ -62,7 +67,8 @@ function toFormState(settings: AdminSettings | undefined): SettingsFormState {
     fiscalYearStart: settings.organization.fiscalYearStart,
     weekendAsWorkingDay: settings.leaveSettings.weekendAsWorkingDay,
     autoApproveSickLeave: settings.leaveSettings.autoApproveSickLeave,
-    emailNotification: settings.leaveSettings.emailNotification,
+    emailOnApproval: emailEnabled,
+    emailOnRejection: emailEnabled,
   };
 }
 
@@ -93,6 +99,7 @@ function SettingsSkeleton() {
 
 export default function AdminSettingsPage() {
   const [form, setForm] = useState<SettingsFormState>(EMPTY_FORM);
+  const [savedForm, setSavedForm] = useState<SettingsFormState>(EMPTY_FORM);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const { errors, setFormErrors, clearFieldError } = useFormErrors<SettingsField>();
@@ -107,7 +114,9 @@ export default function AdminSettingsPage() {
           return;
         }
 
-        setForm(toFormState(settingsList[0]));
+        const nextForm = toFormState(settingsList[0]);
+        setForm(nextForm);
+        setSavedForm(nextForm);
       } catch (error) {
         if (cancelled) {
           return;
@@ -129,6 +138,21 @@ export default function AdminSettingsPage() {
     };
   }, []);
 
+  const updateForm = (patch: Partial<SettingsFormState>) => {
+    setForm((current) => ({ ...current, ...patch }));
+  };
+
+  const handleReset = () => {
+    setForm(savedForm);
+    setFormErrors({});
+    toast.message("Changes reset");
+  };
+
+  const handleCancel = () => {
+    setForm(savedForm);
+    setFormErrors({});
+  };
+
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -140,7 +164,7 @@ export default function AdminSettingsPage() {
       { field: "timezone", error: validateRequired(form.timezone, "Timezone is required") },
       {
         field: "fiscalYearStart",
-        error: validateRequired(form.fiscalYearStart, "Fiscal year start is required"),
+        error: validateFiscalYearStart(form.fiscalYearStart),
       },
     ]);
 
@@ -152,14 +176,14 @@ export default function AdminSettingsPage() {
 
     const payload = {
       organization: {
-        organizationName: form.organizationName,
-        timezone: form.timezone,
+        organizationName: form.organizationName.trim(),
+        timezone: form.timezone.trim(),
         fiscalYearStart: form.fiscalYearStart,
       },
       leaveSettings: {
         weekendAsWorkingDay: form.weekendAsWorkingDay,
         autoApproveSickLeave: form.autoApproveSickLeave,
-        emailNotification: form.emailNotification,
+        emailNotification: form.emailOnApproval || form.emailOnRejection,
       },
     };
 
@@ -169,7 +193,9 @@ export default function AdminSettingsPage() {
         ? await updateAdminSettings(form.settingsId, payload)
         : await createAdminSettings(payload);
 
-      setForm(toFormState(savedSettings));
+      const nextForm = toFormState(savedSettings);
+      setForm(nextForm);
+      setSavedForm(nextForm);
       toast.success("Settings saved successfully");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to save settings";
@@ -208,10 +234,7 @@ export default function AdminSettingsPage() {
                     id="organizationName"
                     value={form.organizationName}
                     onChange={(event) => {
-                      setForm((current) => ({
-                        ...current,
-                        organizationName: event.target.value,
-                      }));
+                      updateForm({ organizationName: event.target.value });
                       clearFieldError("organizationName");
                     }}
                   />
@@ -226,7 +249,7 @@ export default function AdminSettingsPage() {
                     id="timezone"
                     value={form.timezone}
                     onChange={(event) => {
-                      setForm((current) => ({ ...current, timezone: event.target.value }));
+                      updateForm({ timezone: event.target.value });
                       clearFieldError("timezone");
                     }}
                     placeholder="Asia/Kolkata"
@@ -243,10 +266,7 @@ export default function AdminSettingsPage() {
                     type="date"
                     value={form.fiscalYearStart}
                     onChange={(event) => {
-                      setForm((current) => ({
-                        ...current,
-                        fiscalYearStart: event.target.value,
-                      }));
+                      updateForm({ fiscalYearStart: event.target.value });
                       clearFieldError("fiscalYearStart");
                     }}
                   />
@@ -268,7 +288,7 @@ export default function AdminSettingsPage() {
                   <Switch
                     checked={form.weekendAsWorkingDay}
                     onCheckedChange={(weekendAsWorkingDay) =>
-                      setForm((current) => ({ ...current, weekendAsWorkingDay }))
+                      updateForm({ weekendAsWorkingDay })
                     }
                   />
                 </div>
@@ -281,29 +301,62 @@ export default function AdminSettingsPage() {
                   <Switch
                     checked={form.autoApproveSickLeave}
                     onCheckedChange={(autoApproveSickLeave) =>
-                      setForm((current) => ({ ...current, autoApproveSickLeave }))
+                      updateForm({ autoApproveSickLeave })
                     }
                   />
                 </div>
                 <Separator />
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">Email notifications</p>
-                    <p className="text-xs text-muted-foreground">Send email on leave status changes</p>
+                    <p className="text-sm font-medium">Email on leave approval</p>
+                    <p className="text-xs text-muted-foreground">
+                      Notify employees when leave is approved
+                    </p>
                   </div>
                   <Switch
-                    checked={form.emailNotification}
-                    onCheckedChange={(emailNotification) =>
-                      setForm((current) => ({ ...current, emailNotification }))
-                    }
+                    checked={form.emailOnApproval}
+                    onCheckedChange={(emailOnApproval) => updateForm({ emailOnApproval })}
+                    data-testid="email-on-approval"
+                  />
+                </div>
+                <Separator />
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium">Email on leave rejection</p>
+                    <p className="text-xs text-muted-foreground">
+                      Notify employees when leave is rejected
+                    </p>
+                  </div>
+                  <Switch
+                    checked={form.emailOnRejection}
+                    onCheckedChange={(emailOnRejection) => updateForm({ emailOnRejection })}
+                    data-testid="email-on-rejection"
                   />
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          <div className="flex justify-end">
-            <Button type="submit" disabled={isSaving}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleReset}
+              disabled={isSaving}
+              data-testid="reset-settings"
+            >
+              Reset
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleCancel}
+              disabled={isSaving}
+              data-testid="cancel-settings"
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSaving} data-testid="save-settings">
               {isSaving ? "Saving..." : "Save Changes"}
             </Button>
           </div>
