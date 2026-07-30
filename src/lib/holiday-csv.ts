@@ -184,23 +184,21 @@ export function parseHolidayCsv(content: string): {
   for (let lineIndex = 1; lineIndex < lines.length; lineIndex += 1) {
     const rowNumber = lineIndex + 1;
     const values = parseCsvLine(lines[lineIndex]);
-    const record: Record<string, string | undefined> = {};
+
+    let holidayName = "";
+    let date = "";
+    let rawType = "";
 
     for (const [columnIndex, field] of columnMap.entries()) {
       const value = values[columnIndex]?.trim() ?? "";
       if (field === "holidayName") {
-        record.holidayName = value;
+        holidayName = value;
       } else if (field === "date") {
-        record.date = value;
+        date = toDateInputValue(value);
       } else if (field === "type") {
-        record.type = normalizeHolidayType(value) ?? "public";
+        rawType = value;
       }
     }
-
-    const holidayName = record.holidayName?.trim() ?? "";
-    const date = toDateInputValue(record.date ?? "");
-    const type: HolidayType =
-      normalizeHolidayType(record.type ?? "") ?? "public";
 
     if (!holidayName) {
       errors.push({ rowNumber, message: "Holiday name is required." });
@@ -215,11 +213,17 @@ export function parseHolidayCsv(content: string): {
       continue;
     }
 
-    rows.push({
-      rowNumber,
-      input: { holidayName, date, type },
-    });
-  }
+    const type = normalizeHolidayType(rawType);
+    if (!type) {
+      errors.push({
+        rowNumber,
+        message: "Type must be PUBLIC, RESTRICTED, or OPTIONAL.",
+      });
+      continue;
+    }
+
+    const input: HolidayInput = { holidayName, date, type };
+    rows.push({ rowNumber, input });
   }
 
   return { rows, errors };
