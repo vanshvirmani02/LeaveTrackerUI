@@ -53,7 +53,21 @@ interface ApiEmployeeBank {
   accountNumber?: string;
   ifscCode?: string;
   branch?: string;
-  upiId?: string;
+  upiId?: string | null;
+  bankStatus?: ApiProfileApprovalStatus;
+  status?: ApiProfileApprovalStatus;
+  approvalStatus?: ApiProfileApprovalStatus;
+}
+
+interface ApiEmployeeSkillsRecord {
+  employeeId?: string;
+  skills?: (string | ApiEmployeeSkill)[];
+  primarySkill?: string | null;
+  certifications?: string | string[] | ApiEmployeeCertification[] | null;
+  skillsStatus?: ApiProfileApprovalStatus;
+  status?: ApiProfileApprovalStatus;
+  approvalStatus?: ApiProfileApprovalStatus;
+  resumeUrl?: string | null;
 }
 
 export interface ApiEmployee {
@@ -77,12 +91,13 @@ export interface ApiEmployee {
   employmentType?: ApiEmploymentType;
   workLocation?: string | null;
   salary?: ApiEmployeeSalary;
-  bank?: ApiEmployeeBank;
+  bank?: ApiEmployeeBank | null;
+  bankDetails?: ApiEmployeeBank | null;
   bankStatus?: ApiProfileApprovalStatus;
-  skills?: ApiEmployeeSkill[];
+  skills?: (string | ApiEmployeeSkill)[] | ApiEmployeeSkillsRecord | null;
   skillsStatus?: ApiProfileApprovalStatus;
   primarySkill?: string | null;
-  certifications?: string | ApiEmployeeCertification[] | null;
+  certifications?: string | string[] | ApiEmployeeCertification[] | null;
 }
 
 export interface GetEmployeesResponse {
@@ -166,10 +181,26 @@ export interface GetManagersListResponse {
   message?: string;
 }
 
+export type EmployeeSortType = "name" | "email" | "joiningDate";
+export type EmployeeSortOrder = "asc" | "desc";
+
 export interface EmployeeListFilters {
   managerId?: string;
   managerName?: string;
   status?: "ACTIVE" | "INACTIVE";
+  search?: string;
+  sort_type?: EmployeeSortType;
+  sort_order?: EmployeeSortOrder;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface EmailAvailabilityResponse {
+  success: boolean;
+  available?: boolean;
+  isAvailable?: boolean;
+  exists?: boolean;
+  message?: string;
 }
 
 export type EmployeeStatusFilter = "all" | "active" | "inactive";
@@ -253,7 +284,7 @@ function mapApiSalary(salary?: ApiEmployeeSalary): EmployeeSalary | undefined {
   };
 }
 
-function mapApiBank(bank?: ApiEmployeeBank): EmployeeBankDetails | undefined {
+function mapApiBank(bank?: ApiEmployeeBank | null): EmployeeBankDetails | undefined {
   if (!bank) return undefined;
 
   return {
@@ -262,11 +293,131 @@ function mapApiBank(bank?: ApiEmployeeBank): EmployeeBankDetails | undefined {
     accountNumber: bank.accountNumber,
     ifscCode: bank.ifscCode,
     branch: bank.branch,
-    upiId: bank.upiId,
+    upiId: bank.upiId ?? undefined,
   };
 }
 
-function mapApiSkillsFromEmployee(skills?: ApiEmployeeSkill[]): EmployeeSkill[] | undefined {
+function extractEmployeeBank(api: ApiEmployee): ApiEmployeeBank | undefined {
+  return api.bank ?? api.bankDetails ?? undefined;
+}
+
+function extractEmployeeBankStatus(
+  api: ApiEmployee
+): ApiProfileApprovalStatus | undefined {
+  const bank = extractEmployeeBank(api);
+
+  return (
+    api.bankStatus ??
+    bank?.bankStatus ??
+    bank?.status ??
+    bank?.approvalStatus
+  );
+}
+
+function hasBankData(bank?: EmployeeBankDetails): boolean {
+  return Boolean(
+    bank?.accountHolderName?.trim() ||
+      bank?.bankName?.trim() ||
+      bank?.accountNumber?.trim()
+  );
+}
+
+function inferBankStatus(
+  bank?: EmployeeBankDetails,
+  status?: ApiProfileApprovalStatus
+): ProfileApprovalStatus {
+  if (status) return mapApprovalStatus(status);
+  return hasBankData(bank) ? "pending" : "not_submitted";
+}
+
+function extractEmployeeSkillsRecord(
+  api: ApiEmployee
+): ApiEmployeeSkillsRecord | undefined {
+  if (api.skills && !Array.isArray(api.skills)) {
+    return api.skills;
+  }
+
+  if (
+    Array.isArray(api.skills) ||
+    api.primarySkill ||
+    api.certifications
+  ) {
+    return {
+      skills: Array.isArray(api.skills) ? api.skills : undefined,
+      primarySkill: api.primarySkill,
+      certifications: api.certifications,
+      skillsStatus: api.skillsStatus,
+    };
+  }
+
+  return undefined;
+}
+
+function extractEmployeeSkills(
+  api: ApiEmployee
+): (string | ApiEmployeeSkill)[] | undefined {
+  const record = extractEmployeeSkillsRecord(api);
+  return record?.skills ?? (Array.isArray(api.skills) ? api.skills : undefined);
+}
+
+function extractEmployeePrimarySkill(api: ApiEmployee): string | undefined {
+  const record = extractEmployeeSkillsRecord(api);
+
+  return (
+    record?.primarySkill?.trim() ||
+    api.primarySkill?.trim() ||
+    undefined
+  );
+}
+
+function extractEmployeeCertifications(
+  api: ApiEmployee
+): string | string[] | ApiEmployeeCertification[] | null | undefined {
+  const record = extractEmployeeSkillsRecord(api);
+
+  return record?.certifications ?? api.certifications;
+}
+
+function extractEmployeeSkillsStatus(
+  api: ApiEmployee
+): ApiProfileApprovalStatus | undefined {
+  const record = extractEmployeeSkillsRecord(api);
+
+  return (
+    api.skillsStatus ??
+    record?.skillsStatus ??
+    record?.status ??
+    record?.approvalStatus
+  );
+}
+
+function hasSkillsData(options: {
+  skills?: EmployeeSkill[];
+  primarySkill?: string;
+  certifications?: EmployeeCertification[];
+}): boolean {
+  return Boolean(
+    options.skills?.length ||
+      options.primarySkill?.trim() ||
+      options.certifications?.length
+  );
+}
+
+function inferSkillsStatus(
+  options: {
+    skills?: EmployeeSkill[];
+    primarySkill?: string;
+    certifications?: EmployeeCertification[];
+  },
+  status?: ApiProfileApprovalStatus
+): ProfileApprovalStatus {
+  if (status) return mapApprovalStatus(status);
+  return hasSkillsData(options) ? "pending" : "not_submitted";
+}
+
+function mapApiSkillsFromEmployee(
+  skills?: (string | ApiEmployeeSkill)[]
+): EmployeeSkill[] | undefined {
   return mapApiSkills(skills);
 }
 
@@ -410,7 +561,7 @@ export function buildEmployeeListFilters(
 async function fetchEmployeesFromApi(
   filters?: EmployeeListFilters
 ): Promise<Employee[]> {
-  const params: EmployeeListFilters = {};
+  const params: Record<string, string> = {};
 
   if (filters?.managerName) {
     params.managerName = filters.managerName;
@@ -420,6 +571,26 @@ async function fetchEmployeesFromApi(
 
   if (filters?.status) {
     params.status = filters.status;
+  }
+
+  if (filters?.search?.trim()) {
+    params.search = filters.search.trim();
+  }
+
+  if (filters?.sort_type) {
+    params.sort_type = filters.sort_type;
+  }
+
+  if (filters?.sort_order) {
+    params.sort_order = filters.sort_order;
+  }
+
+  if (filters?.startDate) {
+    params.startDate = filters.startDate;
+  }
+
+  if (filters?.endDate) {
+    params.endDate = filters.endDate;
   }
 
   const { data } = await API.get<GetEmployeesResponse>("/admin/employees", {
@@ -440,6 +611,10 @@ export function mapApiEmployeeToEmployee(api: ApiEmployee): Employee {
     : managerId
       ? "—"
       : "Unassigned";
+  const bank = mapApiBank(extractEmployeeBank(api));
+  const skills = mapApiSkillsFromEmployee(extractEmployeeSkills(api));
+  const primarySkill = extractEmployeePrimarySkill(api);
+  const certifications = mapApiCertifications(extractEmployeeCertifications(api));
 
   return {
     id: api.id,
@@ -461,12 +636,15 @@ export function mapApiEmployeeToEmployee(api: ApiEmployee): Employee {
       : undefined,
     workLocation: api.workLocation?.trim() || undefined,
     salary: mapApiSalary(api.salary),
-    bank: mapApiBank(api.bank),
-    bankStatus: mapApprovalStatus(api.bankStatus),
-    skills: mapApiSkillsFromEmployee(api.skills),
-    skillsStatus: mapApprovalStatus(api.skillsStatus),
-    primarySkill: api.primarySkill?.trim() || undefined,
-    certifications: mapApiCertifications(api.certifications),
+    bank,
+    bankStatus: inferBankStatus(bank, extractEmployeeBankStatus(api)),
+    skills,
+    skillsStatus: inferSkillsStatus(
+      { skills, primarySkill, certifications },
+      extractEmployeeSkillsStatus(api)
+    ),
+    primarySkill,
+    certifications,
   };
 }
 
@@ -624,6 +802,60 @@ export function isEmployeeEmailTaken(
       employee.id !== excludeId &&
       employee.email.trim().toLowerCase() === normalized
   );
+}
+
+function parseEmailAvailability(data: EmailAvailabilityResponse): boolean {
+  if (data.available !== undefined) {
+    return data.available;
+  }
+
+  if (data.isAvailable !== undefined) {
+    return data.isAvailable;
+  }
+
+  if (data.exists !== undefined) {
+    return !data.exists;
+  }
+
+  return true;
+}
+
+export async function checkEmailAvailability(email: string): Promise<boolean> {
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed) {
+    return true;
+  }
+
+  const { data } = await API.get<EmailAvailabilityResponse>(
+    "/admin/employees/email-availability",
+    { params: { email: trimmed } }
+  );
+
+  if (!data.success) {
+    throw new Error(data.message ?? "Failed to check email availability");
+  }
+
+  return parseEmailAvailability(data);
+}
+
+export async function validateEmployeeEmailAvailability(
+  email: string,
+  options?: { originalEmail?: string }
+): Promise<string | null> {
+  const trimmed = email.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (
+    options?.originalEmail &&
+    trimmed.toLowerCase() === options.originalEmail.trim().toLowerCase()
+  ) {
+    return null;
+  }
+
+  const available = await checkEmailAvailability(trimmed);
+  return available ? null : "An employee with this email already exists";
 }
 
 export async function getEmployeePendingLeaveCount(

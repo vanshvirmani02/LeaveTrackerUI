@@ -20,8 +20,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   createEmployee,
   getEmployeeManagerOptions,
-  isEmployeeEmailTaken,
   updateEmployee,
+  validateEmployeeEmailAvailability,
   type ManagerOption,
 } from "@/lib/employees";
 import {
@@ -237,7 +237,6 @@ function SectionHeader({ title }: { title: string }) {
 interface EmployeeFormWizardProps {
   mode: "add" | "edit";
   employee: Employee | null;
-  existingEmployees: Employee[];
   onClose: () => void;
   onSuccess: (employee?: Employee) => void;
 }
@@ -245,7 +244,6 @@ interface EmployeeFormWizardProps {
 export function EmployeeFormWizard({
   mode,
   employee,
-  existingEmployees,
   onClose,
   onSuccess,
 }: EmployeeFormWizardProps) {
@@ -264,6 +262,7 @@ export function EmployeeFormWizard({
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [isLoadingManagers, setIsLoadingManagers] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCheckingEmail, setIsCheckingEmail] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const { errors: fieldErrors, setFormErrors, clearFieldError } = useFormErrors<string>();
 
@@ -326,16 +325,30 @@ export function EmployeeFormWizard({
     );
   };
 
-  const validateStep = (step: WizardStep): boolean => {
+  const validateStep = async (step: WizardStep): Promise<boolean> => {
     let validators: Array<{ field: string; error: string | null | undefined }> = [];
 
     if (step === "personal") {
       const emailError = validateEmail(form.email);
-      const duplicateEmailError =
-        !emailError &&
-        isEmployeeEmailTaken(form.email, existingEmployees, employee?.id)
-          ? "An employee with this email already exists"
-          : null;
+      let duplicateEmailError: string | null = null;
+
+      if (!emailError) {
+        setIsCheckingEmail(true);
+        try {
+          duplicateEmailError = await validateEmployeeEmailAvailability(form.email, {
+            originalEmail: employee?.email,
+          });
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Failed to verify email availability";
+          toast.error(message);
+          return false;
+        } finally {
+          setIsCheckingEmail(false);
+        }
+      }
 
       validators = [
         { field: "name", error: validatePersonName(form.name, "full name") },
@@ -440,18 +453,20 @@ export function EmployeeFormWizard({
   };
 
   const handleStepSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
     if (isLastStep) {
       void handleSubmit(event);
       return;
     }
 
-    handleNext(event);
+    void handleNext(event);
   };
 
-  const handleNext = (event?: React.FormEvent<HTMLFormElement>) => {
+  const handleNext = async (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
 
-    if (!validateStep(currentStep)) return;
+    if (!(await validateStep(currentStep))) return;
 
     const nextStep = visibleSteps[currentStepIndex + 1];
     if (nextStep) {
@@ -471,7 +486,7 @@ export function EmployeeFormWizard({
   const handleSubmit = async (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
 
-    if (!validateStep(currentStep)) return;
+    if (!(await validateStep(currentStep))) return;
 
     setIsSubmitting(true);
     try {
@@ -562,7 +577,7 @@ export function EmployeeFormWizard({
                   placeholder="Enter email address"
                   value={form.email}
                   onChange={(e) => updateField("email", e.target.value)}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isCheckingEmail}
                 />
               </FormField>
               <FormField

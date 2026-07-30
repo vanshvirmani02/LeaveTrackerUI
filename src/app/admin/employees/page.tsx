@@ -9,6 +9,7 @@ import {
   Trash2,
   UserCircle,
   UserPlus,
+  UserCheck,
   UserX,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,9 +18,14 @@ import { PageHeader } from "@/components/layout/page-header";
 import { DeactivateEmployeeDialog } from "@/components/shared/deactivate-employee-dialog";
 import { DeleteEmployeeDialog } from "@/components/shared/delete-employee-dialog";
 import {
+  DateRangePicker,
+  type DateRangeValue,
+} from "@/components/shared/date-range-picker";
+import {
   EmployeeModal,
   type EmployeeModalState,
 } from "@/components/shared/employee-modal";
+import { SortableTableHead } from "@/components/shared/sortable-table-head";
 import { TableEmptyRow } from "@/components/shared/table-empty-row";
 import { ActiveBadge } from "@/components/shared/status-badge";
 import { TablePagination } from "@/components/shared/table-pagination";
@@ -49,13 +55,17 @@ import {
   loadEmployeesPageData,
   toApiEmployeeStatusFilter,
   type EmployeeListFilters,
+  type EmployeeSortOrder,
+  type EmployeeSortType,
   type EmployeeStatusFilter,
   type ManagerOption,
 } from "@/lib/employees";
 import { formatDate } from "@/lib/format";
+import { validateDateRange } from "@/lib/form-validation";
 import {
   DEFAULT_PAGE_SIZE,
   paginateItems,
+  type SortDirection,
 } from "@/lib/table-utils";
 import { getInitials } from "@/lib/user-utils";
 import type { Employee } from "@/types";
@@ -70,11 +80,36 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState("");
   const [managerFilter, setManagerFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<EmployeeStatusFilter>("active");
+  const [sortType, setSortType] = useState<EmployeeSortType>("name");
+  const [sortOrder, setSortOrder] = useState<EmployeeSortOrder>("asc");
+  const [dateRange, setDateRange] = useState<DateRangeValue | undefined>();
+  const [dateRangeError, setDateRangeError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const managersRef = useRef<ManagerOption[]>([]);
+  const requestIdRef = useRef(0);
 
-  const loadData = useCallback(async (filter: string, status: EmployeeStatusFilter) => {
+  const loadData = useCallback(async (
+    filter: string,
+    status: EmployeeStatusFilter,
+    options: {
+      search: string;
+      sortType: EmployeeSortType;
+      sortOrder: EmployeeSortOrder;
+      dateRange?: DateRangeValue;
+    }
+  ) => {
+    const rangeError = validateDateRange(
+      options.dateRange?.startDate ?? "",
+      options.dateRange?.endDate ?? ""
+    );
+    setDateRangeError(rangeError);
+    if (rangeError) {
+      setIsLoading(false);
+      return;
+    }
+
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     try {
       const baseFilters = buildEmployeeListFilters(filter, managersRef.current) ?? {};
@@ -82,10 +117,23 @@ export default function EmployeesPage() {
       const apiFilters: EmployeeListFilters = {
         ...baseFilters,
         ...(apiStatus ? { status: apiStatus } : {}),
+        ...(options.search.trim() ? { search: options.search.trim() } : {}),
+        sort_type: options.sortType,
+        sort_order: options.sortOrder,
+        ...(options.dateRange?.startDate
+          ? { startDate: options.dateRange.startDate }
+          : {}),
+        ...(options.dateRange?.endDate
+          ? { endDate: options.dateRange.endDate }
+          : {}),
       };
       const { employees, managers: managerList } = await loadEmployeesPageData(
-        Object.keys(apiFilters).length > 0 ? apiFilters : undefined
+        apiFilters
       );
+
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
 
       managersRef.current = managerList;
       setManagers(managerList);
@@ -99,43 +147,66 @@ export default function EmployeesPage() {
 
       setList(nextList);
     } catch (error) {
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+
       const message =
         error instanceof Error ? error.message : "Failed to load employees";
       toast.error(message);
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
   const refreshEmployees = useCallback(async () => {
-    await loadData(managerFilter, statusFilter);
-  }, [loadData, managerFilter, statusFilter]);
+    await loadData(managerFilter, statusFilter, {
+      search,
+      sortType,
+      sortOrder,
+      dateRange,
+    });
+  }, [loadData, managerFilter, statusFilter, search, sortType, sortOrder, dateRange]);
 
   useEffect(() => {
-    void loadData(managerFilter, statusFilter);
-  }, [loadData, managerFilter, statusFilter]);
+    const timer = setTimeout(() => {
+      void loadData(managerFilter, statusFilter, {
+        search,
+        sortType,
+        sortOrder,
+        dateRange,
+      });
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [loadData, managerFilter, statusFilter, search, sortType, sortOrder, dateRange]);
 
   const handleManagerFilterChange = (value: string) => {
     setManagerFilter(value);
     setPage(1);
   };
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
+  const handleSort = (column: EmployeeSortType) => {
+    setPage(1);
+    if (sortType === column) {
+      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+      return;
+    }
 
-    if (!query) return list;
+    setSortType(column);
+    setSortOrder("asc");
+  };
 
-    return list.filter((emp) =>
-      [emp.name, emp.email, emp.employeeId, emp.designation, emp.manager]
-        .join(" ")
-        .toLowerCase()
-        .includes(query)
-    );
-  }, [list, search]);
+  const getSortDirection = (column: EmployeeSortType): SortDirection =>
+    sortType === column ? sortOrder : "asc";
 
   const pagination = useMemo(
-    () => paginateItems(filtered, page, pageSize),
-    [filtered, page, pageSize]
+    () => paginateItems(list, page, pageSize),
+    [list, page, pageSize]
   );
 
   useEffect(() => {
@@ -145,6 +216,9 @@ export default function EmployeesPage() {
   }, [page, pagination.totalPages]);
 
   const emptyMessage = useMemo(() => {
+    if (dateRange?.startDate && dateRange?.endDate) {
+      return "No employees found for the selected join date range";
+    }
     if (search.trim() && managerFilter !== "all") {
       return "No employees match your search and manager filter";
     }
@@ -161,7 +235,7 @@ export default function EmployeesPage() {
       return "No employees found for this manager";
     }
     return "No employees found";
-  }, [search, managerFilter, statusFilter]);
+  }, [search, managerFilter, statusFilter, dateRange]);
 
   const handleDeleted = (employeeId: string) => {
     setList((current) => current.filter((emp) => emp.id !== employeeId));
@@ -199,61 +273,81 @@ export default function EmployeesPage() {
       />
 
       <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="flex flex-col gap-3 border-b bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search employees..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
+        <div className="space-y-3 border-b bg-muted/20 px-4 py-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search employees..."
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  className="bg-background pl-8"
+                  disabled={isLoading}
+                  data-testid="employee-search"
+                />
+              </div>
+              <SearchableSelect
+                value={managerFilter}
+                onValueChange={handleManagerFilterChange}
+                disabled={isLoading}
+                placeholder="Filter by manager"
+                searchPlaceholder="Search managers..."
+                triggerClassName="w-full bg-background sm:w-52"
+                options={[
+                  { value: "all", label: "All managers" },
+                  { value: "unassigned", label: "Unassigned" },
+                  ...managers.map((manager) => ({
+                    value: manager.id,
+                    label: manager.name,
+                  })),
+                ]}
+              />
+              <Select
+                value={statusFilter}
+                onValueChange={(value) => {
+                  setStatusFilter(value as EmployeeStatusFilter);
                   setPage(1);
                 }}
-                className="bg-background pl-8"
                 disabled={isLoading}
-                data-testid="employee-search"
+              >
+                <SelectTrigger className="w-full bg-background sm:w-40">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All status</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+              <DateRangePicker
+                value={dateRange}
+                onChange={(value) => {
+                  setDateRange(value);
+                  setPage(1);
+                  const rangeError = validateDateRange(
+                    value?.startDate ?? "",
+                    value?.endDate ?? ""
+                  );
+                  setDateRangeError(rangeError);
+                }}
+                placeholder="Join date range"
               />
             </div>
-            <SearchableSelect
-              value={managerFilter}
-              onValueChange={handleManagerFilterChange}
-              disabled={isLoading}
-              placeholder="Filter by manager"
-              searchPlaceholder="Search managers..."
-              triggerClassName="w-full bg-background sm:w-52"
-              options={[
-                { value: "all", label: "All managers" },
-                { value: "unassigned", label: "Unassigned" },
-                ...managers.map((manager) => ({
-                  value: manager.id,
-                  label: manager.name,
-                })),
-              ]}
-            />
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => {
-                setStatusFilter(value as EmployeeStatusFilter);
-                setPage(1);
-              }}
-              disabled={isLoading}
-            >
-              <SelectTrigger className="w-full bg-background sm:w-40">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All status</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
+            {!isLoading && (
+              <Badge variant="secondary" className="w-fit shrink-0">
+                {list.length} {list.length === 1 ? "employee" : "employees"}
+              </Badge>
+            )}
           </div>
-          {!isLoading && (
-            <Badge variant="secondary" className="w-fit shrink-0">
-              {filtered.length} {filtered.length === 1 ? "employee" : "employees"}
-            </Badge>
-          )}
+          {dateRangeError ? (
+            <p className="text-sm text-destructive" role="alert">
+              {dateRangeError}
+            </p>
+          ) : null}
         </div>
 
         {isLoading ? (
@@ -265,11 +359,26 @@ export default function EmployeesPage() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/30 hover:bg-muted/30">
-                  <TableHead>Employee</TableHead>
-                  <TableHead>Email</TableHead>
+                  <SortableTableHead
+                    label="Employee"
+                    active={sortType === "name"}
+                    direction={getSortDirection("name")}
+                    onSort={() => handleSort("name")}
+                  />
+                  <SortableTableHead
+                    label="Email"
+                    active={sortType === "email"}
+                    direction={getSortDirection("email")}
+                    onSort={() => handleSort("email")}
+                  />
                   <TableHead>Designation</TableHead>
                   <TableHead>Manager</TableHead>
-                  <TableHead>Join Date</TableHead>
+                  <SortableTableHead
+                    label="Join Date"
+                    active={sortType === "joiningDate"}
+                    direction={getSortDirection("joiningDate")}
+                    onSort={() => handleSort("joiningDate")}
+                  />
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -366,6 +475,11 @@ export default function EmployeesPage() {
                           <Button
                             variant="ghost"
                             size="icon-sm"
+                            className={
+                              emp.status === "inactive"
+                                ? "text-primary hover:text-primary"
+                                : undefined
+                            }
                             aria-label={
                               emp.status === "active"
                                 ? `Deactivate ${emp.name}`
@@ -381,7 +495,11 @@ export default function EmployeesPage() {
                               setStatusTarget(emp);
                             }}
                           >
-                            <UserX className="size-4" />
+                            {emp.status === "active" ? (
+                              <UserX className="size-4" />
+                            ) : (
+                              <UserCheck className="size-4" />
+                            )}
                           </Button>
                           <Button
                             variant="ghost"
@@ -420,7 +538,6 @@ export default function EmployeesPage() {
 
       <EmployeeModal
         state={modal}
-        existingEmployees={list}
         onClose={() => setModal(null)}
         onSuccess={() => {
           void refreshEmployees();

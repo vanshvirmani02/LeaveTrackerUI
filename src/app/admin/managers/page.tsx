@@ -35,7 +35,7 @@ import {
 import { getEmployees } from "@/lib/employees";
 import { getAllManagers, type ManagerStatusFilter } from "@/lib/managers";
 import { DEFAULT_PAGE_SIZE, paginateItems } from "@/lib/table-utils";
-import type { Employee, Manager } from "@/types";
+import type { Employee, Manager, ManagerTeamMember } from "@/types";
 
 export default function ManagersPage() {
   const [managers, setManagers] = useState<Manager[]>([]);
@@ -107,6 +107,15 @@ export default function ManagersPage() {
       return;
     }
     setDeletingManager({ employee, teamSize: manager.teamSize });
+  };
+
+  const handleViewTeamMember = (member: ManagerTeamMember) => {
+    const employee = employees.find((item) => item.id === member.id);
+    if (!employee) {
+      toast.error("Employee record not found for this team member");
+      return;
+    }
+    setEmployeeModal({ mode: "view", employee });
   };
 
   return (
@@ -228,11 +237,11 @@ export default function ManagersPage() {
       <ManagerModal
         manager={viewingManager}
         onClose={() => setViewingManager(null)}
+        onViewTeamMember={handleViewTeamMember}
       />
 
       <EmployeeModal
         state={employeeModal}
-        existingEmployees={employees}
         onClose={() => setEmployeeModal(null)}
         onSuccess={() => {
           void loadData(statusFilter);

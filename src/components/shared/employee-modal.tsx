@@ -2,12 +2,11 @@
 
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Eye, Loader2, Pencil, UserCheck, UserPlus, UserX } from "lucide-react";
-import { toast } from "sonner";
+import { Eye, Pencil, UserCheck, UserPlus, UserX } from "lucide-react";
 
 import { DeactivateEmployeeDialog } from "@/components/shared/deactivate-employee-dialog";
 import { EmployeeFormWizard } from "@/components/shared/employee-form-wizard";
-import { ActiveBadge, ProfileApprovalBadge } from "@/components/shared/status-badge";
+import { ActiveBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,12 +20,6 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { formatDate } from "@/lib/format";
-import {
-  approveEmployeeBank,
-  approveEmployeeSkills,
-  rejectEmployeeBank,
-  rejectEmployeeSkills,
-} from "@/lib/employees";
 import type { Employee } from "@/types";
 
 export type EmployeeModalMode = "add" | "edit" | "view";
@@ -93,93 +86,22 @@ function ViewSection({
   );
 }
 
-function ApprovalActions({
-  isProcessing,
-  onApprove,
-  onReject,
-}: {
-  isProcessing: boolean;
-  onApprove: () => void;
-  onReject: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2 sm:col-span-2">
-      <Button
-        type="button"
-        size="sm"
-        onClick={onApprove}
-        disabled={isProcessing}
-      >
-        {isProcessing ? <Loader2 className="size-4 animate-spin" /> : "Approve"}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={onReject}
-        disabled={isProcessing}
-      >
-        Reject
-      </Button>
-    </div>
-  );
-}
-
 function EmployeeModalView({
   employee,
   onClose,
   onEdit,
-  onUpdated,
   onDeactivate,
 }: {
   employee: Employee;
   onClose: () => void;
   onEdit: () => void;
-  onUpdated: (employee: Employee) => void;
   onDeactivate: () => void;
 }) {
   const [current, setCurrent] = useState(employee);
-  const [processingSection, setProcessingSection] = useState<
-    "bank" | "skills" | null
-  >(null);
 
   useEffect(() => {
     setCurrent(employee);
   }, [employee]);
-
-  const bankStatus = current.bankStatus ?? "not_submitted";
-  const skillsStatus = current.skillsStatus ?? "not_submitted";
-
-  const handleApproval = async (
-    section: "bank" | "skills",
-    action: "approve" | "reject"
-  ) => {
-    setProcessingSection(section);
-    try {
-      const updated =
-        section === "bank"
-          ? action === "approve"
-            ? await approveEmployeeBank(current.id)
-            : await rejectEmployeeBank(current.id)
-          : action === "approve"
-            ? await approveEmployeeSkills(current.id)
-            : await rejectEmployeeSkills(current.id);
-
-      setCurrent(updated);
-      onUpdated(updated);
-      toast.success(
-        `${section === "bank" ? "Bank details" : "Skills"} ${
-          action === "approve" ? "approved" : "rejected"
-        }`
-      );
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Failed to update approval";
-      toast.error(message);
-    } finally {
-      setProcessingSection(null);
-    }
-  };
 
   return (
     <>
@@ -315,12 +237,6 @@ function EmployeeModalView({
           </ViewSection>
 
           <ViewSection title="Bank Details">
-            <div className="space-y-2 sm:col-span-2">
-              <Label>Approval Status</Label>
-              <div className="flex min-h-9 items-center">
-                <ProfileApprovalBadge status={bankStatus} />
-              </div>
-            </div>
             <ReadOnlyField
               label="Account Holder Name"
               value={current.bank?.accountHolderName}
@@ -333,22 +249,9 @@ function EmployeeModalView({
             <ReadOnlyField label="IFSC Code" value={current.bank?.ifscCode} />
             <ReadOnlyField label="Branch" value={current.bank?.branch} />
             <ReadOnlyField label="UPI ID" value={current.bank?.upiId} />
-            {bankStatus === "pending" && (
-              <ApprovalActions
-                isProcessing={processingSection === "bank"}
-                onApprove={() => void handleApproval("bank", "approve")}
-                onReject={() => void handleApproval("bank", "reject")}
-              />
-            )}
           </ViewSection>
 
           <ViewSection title="Skills">
-            <div className="space-y-2 sm:col-span-2">
-              <Label>Approval Status</Label>
-              <div className="flex min-h-9 items-center">
-                <ProfileApprovalBadge status={skillsStatus} />
-              </div>
-            </div>
             <div className="space-y-2 sm:col-span-2">
               <Label>Technical Skills</Label>
               <div className="flex min-h-9 flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
@@ -389,13 +292,6 @@ function EmployeeModalView({
                 )}
               </div>
             </div>
-            {skillsStatus === "pending" && (
-              <ApprovalActions
-                isProcessing={processingSection === "skills"}
-                onApprove={() => void handleApproval("skills", "approve")}
-                onReject={() => void handleApproval("skills", "reject")}
-              />
-            )}
           </ViewSection>
         </div>
       </div>
@@ -415,7 +311,6 @@ function EmployeeModalView({
 
 interface EmployeeModalProps {
   state: EmployeeModalState | null;
-  existingEmployees: Employee[];
   onClose: () => void;
   onSuccess: () => void;
   onEdit: (employee: Employee) => void;
@@ -424,7 +319,6 @@ interface EmployeeModalProps {
 
 export function EmployeeModal({
   state,
-  existingEmployees,
   onClose,
   onSuccess,
   onEdit,
@@ -495,7 +389,6 @@ export function EmployeeModal({
                 setReturnToView(true);
                 onEdit(viewEmployee);
               }}
-              onUpdated={handleViewUpdated}
               onDeactivate={() => setStatusTarget(viewEmployee)}
             />
           )}
@@ -505,7 +398,6 @@ export function EmployeeModal({
               key={formKey}
               mode={mode}
               employee={employee}
-              existingEmployees={existingEmployees}
               onClose={onClose}
               onSuccess={handleWizardSuccess}
             />

@@ -26,7 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
-import type { Manager } from "@/types";
+import type { Manager, ManagerTeamMember } from "@/types";
 
 function ReadOnlyField({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -42,9 +42,14 @@ function ReadOnlyField({ label, value }: { label: string; value: ReactNode }) {
 interface ManagerModalProps {
   manager: Manager | null;
   onClose: () => void;
+  onViewTeamMember?: (member: ManagerTeamMember) => void;
 }
 
-export function ManagerModal({ manager, onClose }: ManagerModalProps) {
+export function ManagerModal({
+  manager,
+  onClose,
+  onViewTeamMember,
+}: ManagerModalProps) {
   const open = manager !== null;
 
   return (
@@ -119,7 +124,19 @@ export function ManagerModal({ manager, onClose }: ManagerModalProps) {
                       ) : (
                         manager.teamMembers.map((member) => (
                           <TableRow key={member.id}>
-                            <TableCell className="font-medium">{member.name}</TableCell>
+                            <TableCell className="font-medium">
+                              {onViewTeamMember ? (
+                                <button
+                                  type="button"
+                                  className="text-left font-medium text-primary transition-colors hover:underline"
+                                  onClick={() => onViewTeamMember(member)}
+                                >
+                                  {member.name}
+                                </button>
+                              ) : (
+                                member.name
+                              )}
+                            </TableCell>
                             <TableCell>{member.designation}</TableCell>
                             <TableCell>
                               <ActiveBadge active={member.status === "active"} />
