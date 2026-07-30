@@ -199,7 +199,8 @@ export function parseHolidayCsv(content: string): {
 
     const holidayName = record.holidayName?.trim() ?? "";
     const date = toDateInputValue(record.date ?? "");
-    const type = record.type ?? "public";
+    const type: HolidayType =
+      normalizeHolidayType(record.type ?? "") ?? "public";
 
     if (!holidayName) {
       errors.push({ rowNumber, message: "Holiday name is required." });
@@ -214,18 +215,11 @@ export function parseHolidayCsv(content: string): {
       continue;
     }
 
-    if (!type) {
-      errors.push({
-        rowNumber,
-        message: "Type must be PUBLIC, RESTRICTED, or OPTIONAL.",
-      });
-      continue;
-    }
-
     rows.push({
       rowNumber,
       input: { holidayName, date, type },
     });
+  }
   }
 
   return { rows, errors };
