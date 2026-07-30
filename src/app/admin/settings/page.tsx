@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { FormField } from "@/components/shared/form-field";
+import { SearchableSelect } from "@/components/shared/searchable-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,10 +17,13 @@ import {
   getAdminSettings,
   updateAdminSettings,
 } from "@/lib/admin-settings";
+import { getTimezoneOptions, withTimezoneOption } from "@/lib/organization-settings-options";
 import { useFormErrors } from "@/hooks/use-form-errors";
 import {
   buildFieldErrors,
   hasFieldErrors,
+  sanitizeCompanyNameInput,
+  validateCompanyName,
   validateFiscalYearStart,
   validateRequired,
 } from "@/lib/form-validation";
@@ -103,6 +107,10 @@ export default function AdminSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const { errors, setFormErrors, clearFieldError } = useFormErrors<SettingsField>();
+  const timezoneOptions = useMemo(
+    () => withTimezoneOption(getTimezoneOptions(), form.timezone),
+    [form.timezone]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -159,7 +167,7 @@ export default function AdminSettingsPage() {
     const nextErrors = buildFieldErrors<SettingsField>([
       {
         field: "organizationName",
-        error: validateRequired(form.organizationName, "Company name is required"),
+        error: validateCompanyName(form.organizationName),
       },
       { field: "timezone", error: validateRequired(form.timezone, "Timezone is required") },
       {
@@ -234,9 +242,12 @@ export default function AdminSettingsPage() {
                     id="organizationName"
                     value={form.organizationName}
                     onChange={(event) => {
-                      updateForm({ organizationName: event.target.value });
+                      updateForm({
+                        organizationName: sanitizeCompanyNameInput(event.target.value),
+                      });
                       clearFieldError("organizationName");
                     }}
+                    placeholder="Enter company name"
                   />
                 </FormField>
                 <FormField
@@ -245,14 +256,18 @@ export default function AdminSettingsPage() {
                   required
                   error={errors.timezone}
                 >
-                  <Input
+                  <SearchableSelect
                     id="timezone"
                     value={form.timezone}
-                    onChange={(event) => {
-                      updateForm({ timezone: event.target.value });
+                    onValueChange={(timezone) => {
+                      updateForm({ timezone });
                       clearFieldError("timezone");
                     }}
-                    placeholder="Asia/Kolkata"
+                    options={timezoneOptions}
+                    placeholder="Select timezone"
+                    searchPlaceholder="Search timezones..."
+                    triggerClassName="w-full"
+                    data-testid="timezone"
                   />
                 </FormField>
                 <FormField

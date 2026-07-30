@@ -7,6 +7,7 @@ const PASSWORD_MIN_LENGTH = 6;
 
 const ACCOUNT_HOLDER_NAME_REGEX = /^[A-Za-z]+(?:[ '.-][A-Za-z]+)*$/;
 const BANK_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9 &.'()-]*$/;
+const COMPANY_NAME_REGEX = BANK_NAME_REGEX;
 const BANK_ACCOUNT_NUMBER_REGEX = /^\d{9,18}$/;
 const IFSC_CODE_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const BANK_BRANCH_REGEX = /^[A-Za-z0-9]+(?:[ ,.'-][A-Za-z0-9]+)*$/;
@@ -107,6 +108,10 @@ export function sanitizeIfscInput(value: string): string {
 
 export function sanitizeAlphaNameInput(value: string, maxLength = 100): string {
   return value.replace(/[^A-Za-z\s.'-]/g, "").slice(0, maxLength);
+}
+
+export function sanitizeCompanyNameInput(value: string, maxLength = 100): string {
+  return value.replace(/[^A-Za-z0-9 &.'()-]/g, "").slice(0, maxLength);
 }
 
 export function validateRequired(
@@ -231,6 +236,23 @@ export function validateBankName(value: string): string | null {
 
   if (!BANK_NAME_REGEX.test(trimmed)) {
     return "Enter a valid bank name";
+  }
+
+  return null;
+}
+
+export function validateCompanyName(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "Company name is required";
+  }
+
+  if (trimmed.length < 2) {
+    return "Company name must be at least 2 characters";
+  }
+
+  if (!COMPANY_NAME_REGEX.test(trimmed)) {
+    return "Company name can only contain letters, numbers, spaces, and & . ' ( ) -";
   }
 
   return null;
